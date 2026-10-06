@@ -1,0 +1,19 @@
+# Dependencies and generated output
+node_modules/
+dist/
+coverage/
+*.tgz
+*.tsbuildinfo
+
+# Local logs and environment secrets
+*.log
+.env
+.env.*
+!.env.example
+
+# Machine-specific files
+.DS_Store
+.kata.local.toml
+
+# Local planning reference; execution is tracked in Kata
+/PLAN.md
