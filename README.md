@@ -4,7 +4,7 @@ A small, composable TypeScript table component for Pi extension interfaces.
 
 The goal is to make structured data easy to display in status widgets, inspection screens, and other extension-owned panels—without asking each extension author to manage terminal geometry or escape sequences.
 
-**Early development:** fixed and automatic plain-text sizing is implemented; the public API is still provisional. Wrapping/ellipsis and empty-state messages are implemented; border presets, row separators, and center alignment are implemented. Structural theme styling is implemented; real Pi theme-switch acceptance is pending.
+**Early development:** fixed and automatic plain-text sizing is implemented; the public API is still provisional. Wrapping/ellipsis and empty-state messages are implemented; border presets, row separators, and center alignment are implemented. Structural theme styling has user-reported Stage 3 acceptance; the changed live examples still need Stage 4 runtime verification.
 
 ## Current rendering
 
@@ -58,7 +58,7 @@ object references; a failed `setColumns` leaves state and cached output unchange
 External mutations to rows, columns, formatter dependencies, or the host theme require
 a setter or `invalidate()` before rendering again. The host must also schedule redraw
 (e.g. `requestRender()`); invalidation alone does not redraw. The renderer owns no
-resources and needs no disposal hook. See the pending
+resources and needs no disposal hook. See the
 [Stage 3 manual checklist](docs/stage-3-theme.md).
 
 ## Integration examples
@@ -71,9 +71,14 @@ npm run build
 pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 ```
 
-- `/table-demo` embeds the table in a Pi `Container` returned by the widget factory.
-- `/table-demo clear` removes the widget.
-- `/table-screen` embeds the same table configuration in a custom screen.
+- `/table-demo` shows simulated Build/Tests work, updating once per second and
+  restarting every 12 seconds. Its wrapper embeds the table in a Pi `Container`.
+  Row/theme setters are batched before one injected `tui.requestRender()`.
+- `/table-demo clear` stops the timer and removes the widget. Re-running the
+  command replaces the previous widget; disposal and session shutdown also stop it.
+- `/table-screen` inspects 24 simulated tasks, six per page. Use the displayed
+  previous/next page bindings (Page Up/Down by default); `s` toggles descending
+  elapsed-time sorting and resets to page one. Sorting and slicing belong to the host.
   Use the displayed close binding (Escape by default). The host wrapper handles
   input and calls Pi's completion callback; the table owns neither input nor closing.
   Completion restores the editor and posts a notification.
@@ -84,7 +89,14 @@ with default padding. Narrower widths show the bounded notice, not responsive
 column sizing. The fixture resolves semantic header/status/background colors from the current
 `ctx.ui.theme` on every uncached render, rather than retaining a replaced theme object.
 After external theme changes, invalidate the table and request a host redraw. Titles, key hints, lifecycle and redraws belong to the
-consumer. No timers, subscriptions or disposal hook are needed here.
+consumer. Widget timers are stopped idempotently on removal, replacement, disposal,
+session replacement and reload/shutdown. The screen creates no live resources.
+The table itself still needs no disposal hook.
+
+The inspection example demonstrates **paging, not scrolling or virtualization**.
+It uses the ordinary width-only custom surface, so six rows do not guarantee a
+height-bounded viewport on short terminals. See the
+[Stage 4 checks and surface limitations](docs/stage-4-integration.md).
 
 **Verification boundary:** compile/build and non-interactive smoke checks pass
 against Pi coding-agent/TUI **1.0.4**, Node **24.13.1** and TypeScript **6.0.3**.
@@ -93,6 +105,9 @@ passed without errors in both regular and fullscreen display modes.
 See [Stage 1 evidence](docs/stage-1-integration.md) for release references and
 the distinction between automated and user-reported checks.
 This is not yet a packed, independent consumer test.
+Stage 4 automated integration checks use a stub host, not a real Pi session.
+Live updates, resizing, theme changes, reopening and reload acceptance remain
+pending; Stages 1–4 are not yet a runtime-verified usable milestone.
 
 ## Vision
 
