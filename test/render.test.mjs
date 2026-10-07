@@ -344,3 +344,25 @@ test("current theme callbacks rebuild on invalidation; empty text and clipped li
   const message = sgrCells(empty[1]).cells;
   assert.ok(message.filter(c => c.text === "O" || c.text === "K").every(c => c.bg === null));
 });
+
+test("responsive Unicode layout is deterministic after resize and invalidation", () => {
+  const rows = Object.freeze([
+    Object.freeze({ name: "東京 e\u0301 👩‍💻", count: 0 }),
+    Object.freeze({ name: "\x1b]52;c;xxx\x07long-token\nend", count: false }),
+  ]);
+  const options = {
+    columns: [auto("name", { minWidth: 2, grow: 2 }), auto("count", { minWidth: 1 })],
+    rows, border: "rounded", padding: 1, expand: true,
+  };
+  const table = new Table(options);
+  for (const width of [0, 8, 12, 20, 60, 80]) {
+    const expected = new Table(options).render(width);
+    table.render(width + 1);
+    assert.deepEqual(table.render(width), expected);
+    table.invalidate();
+    assert.deepEqual(table.render(width), expected);
+    assert.ok(expected.every(line => visibleWidth(line) <= width && !line.includes("\x1b")));
+  }
+  assert.equal(rows[0].name, "東京 e\u0301 👩‍💻");
+  assert.equal(rows[1].name, "\x1b]52;c;xxx\x07long-token\nend");
+});

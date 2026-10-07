@@ -2,10 +2,14 @@
 
 ## Status and automated evidence
 
-Implementation ready; **interactive acceptance pending**. No interactive terminal
-tool or `tmux` is available in this execution environment. Prior Stage 1 manual
-and Stage 3 manual evidence do not verify these changed examples.
-Do not mark Stages 1–4 as a usable milestone until their runtime checks pass.
+Implementation and objective runtime checks completed at tested sizes; parent
+owns acceptance. Actual Pi 1.0.4 was exercised using a Python PTY in both display
+modes, including active theme hot reload, screen resize, all pages/end bounds,
+repeated reload and new-session cleanup. See
+[Stage 5 validation](stage-5-validation.md) for terminal-emulator inspection,
+the fullscreen paging fix and the concrete 80x12 fullscreen hint-clipping limitation. `tmux` is unavailable, but that does not prevent PTY runtime checks.
+Prior Stage 1 and Stage 3 manual evidence do not verify these changed examples.
+Do not infer arbitrary short-height usability from these runtime checks.
 
 Baseline: Node 24.13.1, Pi coding-agent/TUI 1.0.4, TypeScript 6.0.3.
 The installed 1.0.4 docs, examples and declarations are the integration reference,
@@ -18,8 +22,10 @@ width bounds, paging limits, sort order, completion once, late input and reopeni
 These checks cannot establish focus restoration, visual quality, actual lifecycle
 dispatch or host layout behavior.
 
-`npm run check` passed build/typecheck and all **36 tests** (zero skips/TODOs).
-`git diff --check` passed. No manual runtime results are recorded.
+`npm run check` passed build/typecheck and all **37 tests** (zero skips/TODOs).
+`git diff --check` passed. PTY and assistant terminal-emulator inspection results
+are recorded in Stage 5; no human visual review is claimed or required by this
+report.
 
 ## Ownership
 
@@ -63,7 +69,9 @@ Run in **regular and fullscreen** modes:
    to exercise invalidation without recreating the component.
 5. Run `/table-screen`. Inspect pages 1–4, try moving past either end, toggle
    `s` sorting, and confirm descending seconds and page reset. Resize while open.
-   Page keys and close must remain usable with the narrow-layout notice.
+   Use `n`/`p` for next/previous in fullscreen, where Pi owns unmodified
+   PageDown/PageUp for viewport scrolling. Paging and close must remain usable
+   with the narrow-layout notice.
 6. Close with the displayed cancel binding. Confirm exactly one completion
    notification and usable editor focus. Repeat opening/closing at least five times;
    page/sort state must start fresh.

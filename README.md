@@ -4,7 +4,51 @@ A small, composable TypeScript table component for Pi extension interfaces.
 
 The goal is to make structured data easy to display in status widgets, inspection screens, and other extension-owned panels—without asking each extension author to manage terminal geometry or escape sequences.
 
-**Early development:** fixed and automatic plain-text sizing is implemented; the public API is still provisional. Wrapping/ellipsis and empty-state messages are implemented; border presets, row separators, and center alignment are implemented. Structural theme styling has user-reported Stage 3 acceptance; the changed live examples still need Stage 4 runtime verification.
+The display component implements sizing, wrapping/ellipsis, borders, structural
+styling and cached updates. The API remains provisional until release approval.
+The package is private: `@local/pi-table` **0.0.0**, **UNLICENSED**; publication
+is not authorized.
+
+## Public API
+
+```ts
+import { Table, type TableColumn, type TableTheme } from "@local/pi-table";
+
+type Task = { name: string; seconds: number };
+const columns: readonly TableColumn<Task>[] = [
+  { id: "name", header: "Task", value: task => task.name, minWidth: 4 },
+  { id: "time", header: "Time", value: task => `${task.seconds}s`,
+    width: 8, align: "right", overflow: "ellipsis" },
+];
+const theme: TableTheme<Task> = { header: text => text };
+const table = new Table<Task>({
+  columns, rows: [{ name: "Build", seconds: 3 }], theme,
+  border: "rounded", expand: true,
+});
+
+const lines: string[] = table.render(80);
+table.setRows([{ name: "Build", seconds: 4 }]);
+table.setColumns(columns);
+table.setTheme(theme); // Pass {} to remove decorators.
+table.invalidate();    // Also required after external dependency mutations.
+// In a Pi host update handler, request a redraw after batching changes:
+// tui.requestRender();
+```
+
+`new Table<Row>(options: TableOptions<Row>)` requires `columns` and `rows`.
+Optional settings are `border`, `showHeader`, `showRowSeparators`, `padding`,
+`expand`, `emptyText` and `theme`; their defaults and constraints are below.
+`render(width: number): string[]` and `invalidate(): void` retain their binding
+when passed to a component wrapper. `setRows(readonly Row[])`,
+`setColumns(readonly TableColumn<Row>[])` and `setTheme(TableTheme<Row>)` return
+`void`; other options are constructor-only. There is no disposal or input API.
+
+The entry point exports `Table` and the types `CellValue`, `Alignment`,
+`CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
+`TableOptions<Row>` and `TableTheme<Row>`. Accessors return literal strings,
+numbers, booleans, `null` or `undefined`: `0` and `false` remain visible, while
+nullish values become empty cells. Importing the library registers no commands
+and starts no timers; only the explicitly loaded examples do so.
 
 ## Current rendering
 
@@ -77,7 +121,9 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 - `/table-demo clear` stops the timer and removes the widget. Re-running the
   command replaces the previous widget; disposal and session shutdown also stop it.
 - `/table-screen` inspects 24 simulated tasks, six per page. Use the displayed
-  previous/next page bindings (Page Up/Down by default); `s` toggles descending
+  `p`/`n` previous/next keys or configured page bindings (Page Up/Down by default);
+  fullscreen Pi reserves unmodified Page Up/Down for host viewport scrolling.
+  `s` toggles descending
   elapsed-time sorting and resets to page one. Sorting and slicing belong to the host.
   Use the displayed close binding (Escape by default). The host wrapper handles
   input and calls Pi's completion callback; the table owns neither input nor closing.
@@ -105,22 +151,16 @@ passed without errors in both regular and fullscreen display modes.
 See [Stage 1 evidence](docs/stage-1-integration.md) for release references and
 the distinction between automated and user-reported checks.
 This is not yet a packed, independent consumer test.
-Stage 4 automated integration checks use a stub host, not a real Pi session.
-Live updates, resizing, theme changes, reopening and reload acceptance remain
-pending; Stages 1–4 are not yet a runtime-verified usable milestone.
-
-## Vision
-
-An extension author should be able to describe columns against existing domain objects, place a table in a Pi UI, and replace its rows as data changes.
-
-Inspired by Rich's tables, the intended component will handle:
-
-- Width-aware column sizing, wrapping, truncation, and alignment.
-- Multiline and Unicode text that stays within the available terminal width.
-- Padding, border presets, and styling through the host's theme.
-- Predictable updates as data, terminal width, or themes change.
-
-The aim is a focused Pi-native component, not full Rich compatibility.
+Stage 4 automated integration checks use a stub host. Additional actual Pi PTY
+checks observed live updates, widget resizing, reopening and reload in both
+modes; see [Stage 5 evidence and remaining checks](docs/stage-5-validation.md).
+Follow-up checks covered active theme replacement, all pages/end bounds,
+screen resize, repeated reload and new-session cleanup. Actual terminal-emulator
+grids and cell styles were inspected. Stages 1–4 are verified at the recorded
+dimensions, not arbitrary terminal sizes: at 80×12 fullscreen, bottom key hints
+are clipped, though paging/close work and resizing restores the composition.
+Physical font rendering and contrast against a user's terminal background were
+not inspected.
 
 ## Design principles
 
@@ -144,4 +184,23 @@ npm pack --dry-run
 
 Implementation work and acceptance criteria are tracked in Kata project `pi-table`, under milestone `c8x2`. Run `kata show c8x2` for the roadmap.
 
-The package is currently private. Its final name, license, and release readiness remain to be decided.
+## Validation and release gates
+
+Use [rendering validation](docs/stage-5-validation.md) and
+[performance guidance](docs/performance.md) for recorded checks and practical
+limits; do not infer a supported row count from the demo. An uncached render
+processes the supplied dataset; the one-width cache is not virtualization.
+The [packed-consumer report](docs/packed-consumer.md) records actual tarball
+installation, public imports, declaration checks and remaining acceptance gates.
+
+The tested development baseline is Node **24**, Pi coding-agent/TUI **1.0.4**
+and TypeScript **6.0.3**. The wildcard TUI peer dependency is packaging policy,
+not evidence of compatibility with other Pi versions.
+
+Before release, the owner must choose and approve a publishable package name
+(and scope ownership), choose a license and approve its terms, and explicitly
+authorize publication. Keep `private: true`, `@local/pi-table` 0.0.0 and
+`UNLICENSED` until those decisions are made. An independent packed consumer
+passed public-import/declaration checks and actual updating-table PTY checks in
+both Pi modes; see its report for exact artifacts and evidence boundaries.
+These technical checks do not authorize publication or settle owner decisions.

@@ -97,6 +97,10 @@ test("inspection owns bounded paging, sorting, completion and fresh reopening", 
   assert.match(text(component), /page 1\/4/);
   assert.match(text(component), /Task 01/);
   assert.doesNotMatch(text(component), /Task 07/);
+  component.handleInput("n");
+  assert.match(text(component), /page 2\/4/);
+  component.handleInput("p");
+  assert.match(text(component), /page 1\/4/);
   component.handleInput("tui.select.pageDown");
   assert.match(text(component), /page 2\/4/);
   assert.match(text(component), /Task 07/);

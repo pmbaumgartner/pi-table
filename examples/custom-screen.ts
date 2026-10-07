@@ -29,7 +29,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         const closeKeys = keybindings.getKeys("tui.select.cancel").join(" / ");
         const previousKeys = keybindings.getKeys("tui.select.pageUp").join(" / ");
         const nextKeys = keybindings.getKeys("tui.select.pageDown").join(" / ");
-        panel.addChild(new Text(`${previousKeys}: previous · ${nextKeys}: next · s: sort · ${closeKeys}: close`, 0, 0));
+        panel.addChild(new Text(`${previousKeys} / p: previous · ${nextKeys} / n: next · s: sort · ${closeKeys}: close`, 0, 0));
         const update = () => {
           // Sorting and slicing are domain transformations, not table features.
           const ordered = byTime ? [...rows].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)) : rows;
@@ -49,8 +49,10 @@ export default function customScreenExample(pi: ExtensionAPI): void {
               done();
               return;
             }
-            if (keybindings.matches(data, "tui.select.pageUp")) page = Math.max(0, page - 1);
-            else if (keybindings.matches(data, "tui.select.pageDown")) page = Math.min(pageCount - 1, page + 1);
+            // Fullscreen Pi owns unmodified PageUp/PageDown for viewport scrolling.
+            // Printable alternatives keep this non-overlay screen navigable there.
+            if (keybindings.matches(data, "tui.select.pageUp") || matchesKey(data, "p")) page = Math.max(0, page - 1);
+            else if (keybindings.matches(data, "tui.select.pageDown") || matchesKey(data, "n")) page = Math.min(pageCount - 1, page + 1);
             else if (matchesKey(data, "s")) {
               byTime = !byTime;
               page = 0;
