@@ -4,8 +4,8 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { Table } from "../dist/index.js";
 
 const columns = [
-  { id: "name", header: "Name", width: 5, value: row => row.name },
-  { id: "count", header: "N", width: 3, align: "right", value: row => row.count },
+  { id: "name", header: "Name", width: 5, overflow: "ellipsis", value: row => row.name },
+  { id: "count", header: "N", width: 3, overflow: "ellipsis", align: "right", value: row => row.count },
 ];
 
 test("headers, left/right alignment, default padding and caller row order", () => {
@@ -25,7 +25,7 @@ test("headers, left/right alignment, default padding and caller row order", () =
 test("headers can be hidden and horizontal padding configured", () => {
   const table = new Table({ columns, rows: [{ name: "A", count: 2 }], showHeader: false, padding: 0 });
   assert.deepEqual(table.render(8), ["A      2"]);
-  const padded = new Table({ columns, rows: [], padding: 2 });
+  const padded = new Table({ columns, rows: [], emptyText: "", padding: 2 });
   assert.deepEqual(padded.render(16), ["  Name       N  "]);
 });
 
@@ -65,7 +65,7 @@ test("narrow layouts return a bounded notice and width zero returns no lines", (
   assert.deepEqual(table.render(0), []);
   assert.deepEqual(table.render(11), ["Table needs"]);
   assert.deepEqual(table.render(1), ["T"]);
-  assert.deepEqual(table.render(12), [" Name     N ", " too l  100 "]);
+  assert.deepEqual(table.render(12), [" Name     N ", " too …  10… "]);
 });
 
 test("Unicode overflow stays width-bounded even when a wide glyph cannot fit", () => {
@@ -81,13 +81,266 @@ test("Unicode overflow stays width-bounded even when a wide glyph cannot fit", (
       }
     }
     if (contentWidth === 1) {
-      assert.deepEqual(table.render(1).slice(0, 2), [" ", " "]);
+      assert.deepEqual(table.render(1).slice(0, 2), ["?", "?"]);
     }
   }
 });
 
 test("no columns produce no lines and zero rows can still render headers", () => {
   assert.deepEqual(new Table({ columns: [], rows: [1] }).render(10), []);
-  assert.deepEqual(new Table({ columns, rows: [], showHeader: false }).render(12), []);
-  assert.deepEqual(new Table({ columns, rows: [] }).render(12), [" Name     N "]);
+  assert.deepEqual(new Table({ columns, rows: [], emptyText: "", showHeader: false }).render(12), []);
+  assert.deepEqual(new Table({ columns, rows: [], emptyText: "" }).render(12), [" Name     N "]);
+});
+
+const auto = (id, extra = {}) => ({ id, header: id, value: row => row[id], overflow: "ellipsis", ...extra });
+
+test("mixed sizing measures individual normalized lines and hidden headers", () => {
+  const table = new Table({ columns: [auto("long header", { width: 2 }), auto("a"), auto("b", { maxWidth: 3 })], rows: [{ a: "界\nx", b: "abcdef" }], padding: 0, showHeader: false });
+  assert.deepEqual(table.render(20), ["  界ab…", "  x    "]);
+});
+
+test("natural deficits are proportional with column-order remainder ties", () => {
+  const table = new Table({ columns: [auto("a"), auto("b"), auto("c")], rows: [{ a: "AAAA", b: "BBBB", c: "CC" }], padding: 0, showHeader: false });
+  assert.deepEqual(table.render(7), ["AA…BB……"]);
+  assert.deepEqual(table.render(3), ["………"]);
+});
+
+test("expansion respects caps and grow zero without suppressing natural sizing", () => {
+  const table = new Table({ columns: [auto("a", { grow: 0 }), auto("b", { grow: 2, maxWidth: 4 }), auto("c")], rows: [{ a: "AA", b: "B", c: "C" }], padding: 0, showHeader: false, expand: true });
+  assert.deepEqual(table.render(12), ["AAB   C     "]);
+  assert.deepEqual(table.render(4), ["AABC"]);
+});
+
+test("extreme weights remain bounded and capped redistribution terminates", () => {
+  const table = new Table({ columns: [auto("a", { grow: Number.MAX_VALUE, maxWidth: 2 }), auto("b", { grow: Number.MIN_VALUE })], rows: [], emptyText: "", padding: 0, expand: true });
+  assert.deepEqual(table.render(10), ["a b       "]);
+});
+
+test("uncapped fractional grow weights share surplus with column-order ties", () => {
+  const table = new Table({
+    columns: [auto("a", { grow: 0.5 }), auto("b", { grow: 1.5 })],
+    rows: [], emptyText: "",
+    padding: 0,
+    expand: true,
+  });
+  assert.deepEqual(table.render(8), ["a  b    "]);
+});
+
+test("invalid configuration rejects eagerly and failed setColumns is atomic", () => {
+  const invalid = [{ width: 0 }, { width: 1.5 }, { width: Infinity }, { width: 2, grow: 0 }, { width: 2, minWidth: 1 }, { width: 2, maxWidth: 3 }, { minWidth: 0 }, { maxWidth: 0 }, { minWidth: 3, maxWidth: 2 }, { grow: -1 }, { grow: NaN }, { grow: Infinity }, { maxWidth: Number.MAX_SAFE_INTEGER + 1 }];
+  const table = new Table({ columns: [auto("a")], rows: [], emptyText: "", padding: 0 });
+  for (const config of invalid) {
+    assert.throws(() => new Table({ columns: [auto("a", config)], rows: [], emptyText: "" }), RangeError);
+    assert.throws(() => table.setColumns([auto("a", config)]), RangeError);
+    assert.deepEqual(table.render(10), ["a"]);
+  }
+  assert.throws(() => table.setColumns([auto("a"), auto("a")]), RangeError);
+  for (const padding of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => new Table({ columns: [], rows: [], emptyText: "", padding }), RangeError);
+  for (const width of [-1, 0.5, Infinity]) assert.throws(() => table.render(width), RangeError);
+});
+
+test("impossible minima report exact required width without calling accessors", () => {
+  const table = new Table({ columns: [auto("a", { minWidth: 30, value: () => { throw Error("must not run"); } })], rows: [1] });
+  assert.deepEqual(table.render(29), ["Table needs at least 32 colum"]);
+  const huge = new Table({ columns: [auto("a", { width: Number.MAX_SAFE_INTEGER })], rows: [], emptyText: "", padding: Number.MAX_SAFE_INTEGER });
+  assert.deepEqual(huge.render(40), ["Table needs at least 27021597764222973 c"]);
+});
+
+const single = (text, width, extra = {}) => new Table({
+  columns: [{ id: "text", header: "", width, value: row => row, ...extra }],
+  rows: [text], showHeader: false, padding: 0,
+}).render(width);
+
+test("default wrapping preserves words, long tokens and explicit blank lines", () => {
+  assert.deepEqual(single("hello world again", 5), ["hello", "world", "again"]);
+  assert.deepEqual(single("abcdefghij", 4), ["abcd", "efgh", "ij  "]);
+  assert.deepEqual(single("abcdef\n\nx\n", 3), ["abc", "def", "   ", "x  ", "   "]);
+});
+
+test("wrapping retains Unicode graphemes and later content in narrow columns", () => {
+  assert.deepEqual(single("東京abc", 2), ["東", "京", "ab", "c "]);
+  assert.deepEqual(single("e\u0301abc", 2), ["e\u0301a", "bc"]);
+  assert.deepEqual(single("👩‍💻abc", 2), ["👩‍💻", "ab", "c "]);
+  assert.deepEqual(single("界ab👩‍💻cd", 1), ["?", "a", "b", "?", "c", "d"]);
+  assert.deepEqual(single("\x1b[31m界\x1b[0m\x00ab", 1), ["?", "a", "b"]);
+});
+
+test("ellipsis is visible, grapheme-safe and retains explicit line structure", () => {
+  assert.deepEqual(single("abcdef\n\nx", 3, { overflow: "ellipsis" }), ["ab…", "   ", "x  "]);
+  assert.deepEqual(single("界abc", 1, { overflow: "ellipsis" }), ["…"]);
+  assert.deepEqual(single("e\u0301abcdef", 3, { overflow: "ellipsis" }), ["e\u0301a…"]);
+});
+
+test("assembled rows remain bounded when combining clusters join cell boundaries", () => {
+  for (const overflow of ["wrap", "ellipsis"]) {
+    for (const padding of [0, 1]) {
+      const table = new Table({
+        columns: [
+          { id: "a", header: "", width: 1, value: () => "x", overflow },
+          { id: "b", header: "", width: 1, value: () => "\u0301\u093e", overflow },
+        ],
+        rows: [{}],
+        showHeader: false,
+        padding,
+      });
+      const width = 2 + 4 * padding;
+      const lines = table.render(width);
+      assert.equal(lines.length, 1);
+      assert.ok(visibleWidth(lines[0]) <= width);
+      assert.ok(lines[0].includes("\u0301\u093e"));
+    }
+  }
+});
+
+test("empty messages follow headers and use allocated table width", () => {
+  const options = { columns: [{ id: "a", header: "H", width: 8, value: row => row }], rows: [], padding: 0 };
+  assert.deepEqual(new Table(options).render(80), ["H       ", "No rows"]);
+  assert.deepEqual(new Table({ ...options, showHeader: false }).render(80), ["No rows"]);
+  assert.deepEqual(new Table({ ...options, emptyText: "\x1b[31mabcdefghijk\x1b[0m\r\n\rX\tY\x00" }).render(80), ["H       ", "abcdefg…", "", "X    Y"]);
+  for (const emptyText of ["", "\x1b[31m\x1b[0m\x00"]) {
+    assert.deepEqual(new Table({ ...options, emptyText }).render(80), ["H       "]);
+  }
+  assert.deepEqual(new Table({ ...options, emptyText: "hello" }).render(1), ["T"]);
+  assert.deepEqual(new Table({ ...options, columns: [], emptyText: "hello" }).render(80), []);
+  assert.deepEqual(new Table(options).render(0), []);
+});
+
+test("border presets frame centered padded columns and separate logical rows", () => {
+  const options = {
+    columns: [
+      { id: "a", header: "A", width: 3, align: "center", value: r => r.a },
+      { id: "b", header: "B", width: 2, value: r => r.b },
+    ],
+    rows: [{ a: "x\ny", b: "z" }, { a: "q", b: "r" }],
+    showRowSeparators: true,
+  };
+  const simple = [
+    "┌─────┬────┐", "│  A  │ B  │", "├─────┼────┤",
+    "│  x  │ z  │", "│  y  │    │", "├─────┼────┤",
+    "│  q  │ r  │", "└─────┴────┘",
+  ];
+  assert.deepEqual(new Table({ ...options, border: "simple" }).render(12), simple);
+  assert.deepEqual(new Table({ ...options, border: "rounded" }).render(12),
+    simple.map(s => s.replace("┌", "╭").replace("┐", "╮").replace("└", "╰").replace("┘", "╯")));
+  assert.deepEqual(new Table({ ...options, border: "ascii" }).render(12),
+    simple.map(s => s.replace(/[┌┬┐├┼┤└┴┘]/g, "+").replace(/─/g, "-").replace(/│/g, "|")));
+  assert.deepEqual(new Table({ ...options, border: "none", padding: 0 }).render(5),
+    [" A B ", " x z ", " y   ", "─────", " q r "]);
+});
+
+test("bordered empty bodies span columns with appropriate joins and suppressed states", () => {
+  const options = {
+    columns: [{ id: "a", header: "A", width: 2, value: r => r },
+      { id: "b", header: "B", width: 2, value: r => r }],
+    rows: [], border: "simple", padding: 0, emptyText: "abcdef\nx",
+  };
+  assert.deepEqual(new Table(options).render(7),
+    ["┌──┬──┐", "│A │B │", "├──┴──┤", "│abcd…│", "│x    │", "└─────┘"]);
+  assert.deepEqual(new Table({ ...options, showHeader: false }).render(7),
+    ["┌─────┐", "│abcd…│", "│x    │", "└─────┘"]);
+  assert.deepEqual(new Table({ ...options, emptyText: "" }).render(7),
+    ["┌──┬──┐", "│A │B │", "└──┴──┘"]);
+  assert.deepEqual(new Table({ ...options, showHeader: false, emptyText: "" }).render(7), []);
+  assert.deepEqual(new Table({ ...options, showHeader: false, rows: ["x", "y"] }).render(7),
+    ["┌──┬──┐", "│x │x │", "│y │y │", "└──┴──┘"]);
+});
+
+test("center alignment puts the odd spare space on the right", () => {
+  const table = new Table({ columns: [{ id: "a", header: "", width: 4, align: "center", value: r => r }],
+    rows: ["x"], showHeader: false, padding: 0 });
+  assert.deepEqual(table.render(4), [" x  "]);
+});
+
+test("border overhead is required and all narrow decorated states remain bounded", () => {
+  let calls = 0;
+  const columns = [{ id: "a", header: "界\nA", minWidth: 2, value: r => { calls++; return r; } },
+    { id: "b", header: "B", minWidth: 2, value: r => r }];
+  assert.deepEqual(new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(6), ["Table "]);
+  assert.equal(calls, 0);
+  assert.equal(new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(25)[0], "+--+--+");
+  for (const border of ["none", "simple", "rounded", "ascii"]) {
+    for (const showHeader of [true, false]) for (const padding of [0, 1, 2]) {
+      for (const rows of [[], ["界🙂\nx", "y"]]) for (const emptyText of ["", "界🙂\nlong message"]) {
+        const table = new Table({ columns, rows, border, padding, showHeader, emptyText, showRowSeparators: true, expand: true });
+        for (let width = 0; width <= 24; width++) {
+          for (const line of table.render(width)) assert.ok(visibleWidth(line) <= width, `${border}: ${width}: ${line}`);
+        }
+      }
+    }
+  }
+});
+
+// Interpret observable SGR state at each visible character, including padding.
+function sgrCells(line) {
+  let fg = null, bg = null;
+  const cells = [];
+  for (const token of line.match(/\x1b\[[\d;]*m|[^\x1b]/gu) ?? []) {
+    if (token.startsWith("\x1b")) {
+      for (const code of token.slice(2, -1).split(";").map(Number)) {
+        if (code === 0) { fg = null; bg = null; }
+        else if (code >= 30 && code <= 37) fg = code;
+        else if (code >= 40 && code <= 47) bg = code;
+      }
+    } else cells.push({ text: token, fg, bg });
+  }
+  return { cells, fg, bg };
+}
+
+test("theme contexts cover padded multiline fillers and isolate cells, headers and borders", () => {
+  const rows = [{ a: "\x1b[35mx\x1b[0m\ny", b: "z\x00" }, { a: "q", b: "r" }];
+  const seen = [], headers = [];
+  const options = { columns: [auto("a", { header: "A\nB", width: 2 }), auto("b", { width: 2 })], rows, border: "ascii" };
+  const plain = new Table(options).render(11);
+  assert.deepEqual(new Table({ ...options, theme: { cell: t => t, header: t => t, border: t => t } }).render(11), plain);
+  const table = new Table({ ...options, theme: {
+    header: (text, id) => { headers.push([text, id]); return "\x1b[33m" + text; },
+    cell: (text, context) => { seen.push([text, context]); return context.columnId === "a" ? "\x1b[31;44m" + text : text; },
+  } });
+  const lines = table.render(11);
+  assert.deepEqual(lines.map(l => sgrCells(l).cells.map(c => c.text).join("")), plain);
+  assert.deepEqual(headers.map(h => h[1]), ["a", "b", "a", "b"]);
+  assert.equal(headers[3][0], "    ");
+  assert.deepEqual(seen.map(([text, c]) => [text, c.rowIndex, c.columnId]), [
+    [" x  ", 0, "a"], [" z  ", 0, "b"], [" y  ", 0, "a"], ["    ", 0, "b"], [" q  ", 1, "a"], [" r  ", 1, "b"],
+  ]);
+  for (const [, c] of seen) assert.equal(c.row, rows[c.rowIndex]);
+  for (const line of lines) {
+    const state = sgrCells(line + "!");
+    assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null });
+    for (const c of state.cells.filter(c => c.text === "|")) assert.equal(c.fg, null);
+    assert.ok(visibleWidth(line) <= 11);
+  }
+  const body = sgrCells(lines[4]).cells;
+  assert.ok(body.slice(1, 5).every(c => c.fg === 31 && c.bg === 44));
+  assert.ok(body.slice(5).every(c => c.fg === null && c.bg === null));
+  table.setTheme({ border: t => "\x1b[32;45m" + t });
+  for (const line of table.render(11)) {
+    const state = sgrCells(line + "!");
+    assert.equal(state.cells.at(-1).bg, null);
+    for (const c of state.cells.filter(c => c.text === "|")) assert.equal(c.bg, 45);
+  }
+});
+
+test("current theme callbacks rebuild on invalidation; empty text and clipped lines stay neutral", () => {
+  let color = 31;
+  const options = { columns: [auto("a", { width: 1 }), auto("b", { width: 1 })], rows: [{ a: "x", b: "y" }], padding: 0, showHeader: false };
+  const table = new Table({ ...options, theme: { cell: t => `\x1b[${color};44m${t}` } });
+  for (const next of [31, 32]) {
+    color = next; table.invalidate();
+    const line = table.render(2)[0];
+    assert.equal(sgrCells(line).cells[0].fg, next);
+    assert.ok(visibleWidth(line) <= 2);
+    assert.equal(sgrCells(line + "!").cells.at(-1).bg, null);
+  }
+  table.setRows([{ a: "x", b: "\u0301\u093e" }]);
+  const clipped = table.render(2)[0];
+  assert.ok(visibleWidth(clipped) <= 2);
+  assert.ok(clipped.includes("x"));
+  assert.equal(sgrCells(clipped + "!").cells.at(-1).bg, null);
+  const empty = new Table({ ...options, rows: [], border: "ascii", emptyText: "\x1b]52;c;xxx\x07OK", theme: {
+    cell: () => { throw Error("empty message has no row"); }, border: t => "\x1b[34;44m" + t,
+  } }).render(5);
+  assert.ok(empty.every(l => !l.includes("]52")));
+  const message = sgrCells(empty[1]).cells;
+  assert.ok(message.filter(c => c.text === "O" || c.text === "K").every(c => c.bg === null));
 });

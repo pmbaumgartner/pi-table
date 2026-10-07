@@ -1,15 +1,17 @@
 import type { Component } from "@earendil-works/pi-tui";
+import { validateOptions } from "./layout.js";
 import { renderTable } from "./render.js";
 import type { TableColumn, TableOptions, TableTheme } from "./types.js";
 
 /**
- * Fixed-width plain-text table component.
+ * Content-sized table component with optional structural styling.
  * The host owns redraw scheduling. Methods retain their binding in host wrappers.
  */
 export class Table<Row> implements Component {
   private options: TableOptions<Row>;
 
   constructor(options: TableOptions<Row>) {
+    validateOptions(options);
     this.options = { ...options };
   }
 
@@ -25,6 +27,7 @@ export class Table<Row> implements Component {
   }
 
   setColumns(columns: readonly TableColumn<Row>[]): void {
+    validateOptions({ ...this.options, columns });
     this.options = { ...this.options, columns };
     this.invalidate();
   }

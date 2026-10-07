@@ -1,8 +1,31 @@
-import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
+import { sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { allocateWidths, requiredWidth, validateOptions } from "./layout.js";
 import { normalizeCellText } from "./cell-text.js";
 import type { TableOptions } from "./types.js";
 
-/** Shared plain-text renderer. Width allocation and overflow policies follow in Stage 2. */
+const reset = "\x1b[0m";
+
+// Trusted decorators only. Identity callbacks retain byte-for-byte plain output.
+function isolate(text: string, styled: string): string {
+  return styled === text ? text : reset + styled + reset;
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Pi 1.0.4 can emit an over-width line for a glyph wider than the column.
+// Replace only such indivisible glyphs with "?", retaining all later text.
+function wrapLine(text: string, width: number): string[] {
+  const representable = Array.from(graphemes.segment(text), ({ segment }) =>
+    visibleWidth(segment) > width ? "?" : segment).join("");
+  return wrapTextWithAnsi(representable, width);
+}
+
+function ellipsize(text: string, width: number): string {
+  // Pi truncation adds SGR resets even to plain input; measurement stays literal.
+  return normalizeCellText(truncateToWidth(text, width, "…"));
+}
+
+/** Layout literal data first, then decorate physical cell segments. */
 export function renderTable<Row>(
   options: TableOptions<Row>,
   width: number,
@@ -10,49 +33,95 @@ export function renderTable<Row>(
   if (!Number.isSafeInteger(width) || width < 0) {
     throw new RangeError("Table render width must be a nonnegative safe integer.");
   }
+  validateOptions(options);
   if (width === 0 || options.columns.length === 0) return [];
-
   const padding = options.padding ?? 1;
-  if (!Number.isSafeInteger(padding) || padding < 0) {
-    throw new RangeError("Table padding must be a nonnegative safe integer.");
-  }
-  const widths = options.columns.map((column) => {
-    if (column.width === undefined || !Number.isSafeInteger(column.width) || column.width <= 0) {
-      throw new RangeError("Stage 1 requires a positive explicit width for every column.");
-    }
-    return column.width;
-  });
-  const requiredWidth = widths.reduce(
-    (total, contentWidth) => total + contentWidth + 2 * padding,
-    0,
-  );
-  if (requiredWidth > width) {
-    return [sliceByColumn(`Table needs at least ${requiredWidth} columns`, 0, width, true)];
+  const border = options.border ?? "none";
+  const glyphs = border === "none" ? undefined : border === "ascii"
+    ? { horizontal: "-", vertical: "|", top: ["+", "+", "+"], middle: ["+", "+", "+"], bottom: ["+", "+", "+"], up: "+" }
+    : { horizontal: "─", vertical: "│", top: border === "rounded" ? ["╭", "┬", "╮"] : ["┌", "┬", "┐"], middle: ["├", "┼", "┤"], bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"], up: "┴" };
+  const decoration = glyphs ? options.columns.length + 1 : 0;
+  const required = requiredWidth(options.columns, padding, decoration);
+  if (required > BigInt(width)) {
+    return [sliceByColumn(`Table needs at least ${required} columns`, 0, width, true)];
   }
 
+  const natural = options.columns.map(() => 1);
+  const measure = (values: readonly string[]): string[][] => values.map((value, i) => {
+    const lines = value.split("\n");
+    for (const line of lines) natural[i] = Math.max(natural[i]!, visibleWidth(line));
+    return lines;
+  });
+  const rows: string[][][] = [];
+  if (options.showHeader !== false) rows.push(measure(options.columns.map(c => normalizeCellText(c.header))));
+  for (const row of options.rows) rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
+  const paddingOverhead = Number(requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0));
+  const contentBudget = width - paddingOverhead - decoration;
+  const widths = allocateWidths(options.columns, natural, contentBudget, options.expand ?? false);
+  const interiorWidth = widths.reduce((sum, value) => sum + value + 2 * padding, 0)
+    + (glyphs ? widths.length - 1 : 0);
+  const message = options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
+  if (rows.length === 0 && message === "") return [];
+
+  const styleBorder = (text: string): string => text && options.theme?.border
+    ? isolate(text, options.theme.border(text)) : text;
+  const vertical = styleBorder(glyphs?.vertical ?? "");
   const edge = " ".repeat(padding);
   const output: string[] = [];
-  const appendRow = (values: readonly string[]): void => {
-    const cells = values.map((value) => value.split("\n"));
+  const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
+    if (!glyphs) { output.push(styleBorder("─".repeat(interiorWidth))); return; }
+    const [left, join, right] = glyphs[kind];
+    const segments = spanning ? [interiorWidth] : widths.map(w => w + 2 * padding);
+    output.push(styleBorder(left + segments.map(w => glyphs.horizontal.repeat(w)).join(toSpan ? glyphs.up : join) + right));
+  };
+  if (glyphs) rule("top", rows.length === 0);
+  const appendRow = (cells: readonly string[][], index: number): void => {
     const height = cells.reduce((maximum, cell) => Math.max(maximum, cell.length), 1);
     for (let lineIndex = 0; lineIndex < height; lineIndex++) {
-      output.push(cells.map((cell, columnIndex) => {
+      output.push(vertical + cells.map((cell, columnIndex) => {
         const contentWidth = widths[columnIndex]!;
         const text = sliceByColumn(cell[lineIndex] ?? "", 0, contentWidth, true);
-        const fill = " ".repeat(contentWidth - visibleWidth(text));
-        const aligned = options.columns[columnIndex]!.align === "right"
-          ? fill + text
-          : text + fill;
-        return edge + aligned + edge;
-      }).join(""));
+        const extra = contentWidth - visibleWidth(text);
+        const align = options.columns[columnIndex]!.align;
+        const left = align === "right" ? extra : align === "center" ? Math.floor(extra / 2) : 0;
+        const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
+        const segment = edge + aligned + edge;
+        const columnId = options.columns[columnIndex]!.id;
+        const rowIndex = index - (options.showHeader !== false ? 1 : 0);
+        const styled = rowIndex < 0
+          ? options.theme?.header?.(segment, columnId)
+          : options.theme?.cell?.(segment, { row: options.rows[rowIndex]!, rowIndex, columnId });
+        return styled === undefined ? segment : isolate(segment, styled);
+      }).join(vertical) + vertical);
     }
   };
 
-  if (options.showHeader !== false) {
-    appendRow(options.columns.map((column) => normalizeCellText(column.header)));
+  for (const [index, row] of rows.entries()) {
+    if (index > 0 && ((options.showHeader !== false && index === 1 && glyphs) ||
+        (options.showRowSeparators && (options.showHeader === false || index > 1)))) rule("middle");
+    appendRow(row.map((lines, i) => lines.flatMap(line =>
+      options.columns[i]!.overflow === "ellipsis"
+        ? [ellipsize(line, widths[i]!)]
+        : wrapLine(line, widths[i]!))), index);
   }
-  for (const row of options.rows) {
-    appendRow(options.columns.map((column) => normalizeCellText(column.value(row))));
+  if (message !== "") {
+    if (rows.length > 0 && glyphs) rule("middle", false, true);
+    for (const line of message.split("\n")) {
+      const text = ellipsize(line, interiorWidth);
+      output.push(glyphs ? vertical + text + " ".repeat(interiorWidth - visibleWidth(text)) + vertical : text);
+    }
   }
-  return output;
+  if (glyphs) rule("bottom", message !== "" || rows.length === 0);
+  // Grapheme boundaries can change when cells meet padding or neighboring cells.
+  // Measuring fragments alone is therefore not enough to guarantee the host bound.
+  return output.map(line => {
+    if (visibleWidth(line) <= width) return line;
+    // Pi's ANSI slicer can mismeasure clusters crossing SGR boundaries.
+    // Fall back to a neutral literal line rather than repeatedly rescanning it.
+    let clipped = sliceByColumn(line, 0, width, true);
+    if (visibleWidth(clipped) > width) {
+      clipped = sliceByColumn(normalizeCellText(line), 0, width, true);
+    }
+    return clipped + (line.includes("\x1b[") ? reset : "");
+  });
 }

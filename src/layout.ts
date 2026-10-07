@@ -1,0 +1,83 @@
+import type { TableColumn, TableOptions } from "./types.js";
+
+function positive(value: number, name: string): void {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new RangeError(`${name} must be a positive safe integer.`);
+  }
+}
+
+export function validateOptions<Row>(options: TableOptions<Row>): void {
+  const padding = options.padding ?? 1;
+  if (!Number.isSafeInteger(padding) || padding < 0) {
+    throw new RangeError("Table padding must be a nonnegative safe integer.");
+  }
+  const ids = new Set<string>();
+  for (const column of options.columns) {
+    if (ids.has(column.id)) throw new RangeError("Table column IDs must be unique.");
+    ids.add(column.id);
+    if (column.width !== undefined) {
+      positive(column.width, "width");
+      if (column.minWidth !== undefined || column.maxWidth !== undefined || column.grow !== undefined) {
+        throw new RangeError("Fixed width excludes minWidth, maxWidth and grow.");
+      }
+    } else {
+      positive(column.minWidth ?? 1, "minWidth");
+      if (column.maxWidth !== undefined) positive(column.maxWidth, "maxWidth");
+      if ((column.minWidth ?? 1) > (column.maxWidth ?? Number.MAX_SAFE_INTEGER)) {
+        throw new RangeError("minWidth must not exceed maxWidth.");
+      }
+      if (!Number.isFinite(column.grow ?? 1) || (column.grow ?? 1) < 0) {
+        throw new RangeError("grow must be finite and nonnegative.");
+      }
+    }
+  }
+}
+
+/** BigInt totals keep impossible configurations exact, including decoration overhead. */
+export function requiredWidth<Row>(columns: readonly TableColumn<Row>[], padding: number, decoration = 0): bigint {
+  return columns.reduce((sum, c) => sum + BigInt(c.width ?? c.minWidth ?? 1) + 2n * BigInt(padding), BigInt(decoration));
+}
+
+// Exact binary weights avoid overflow and underflow for extreme finite grow values.
+function weight(value: number): bigint {
+  if (value === 0) return 0n;
+  const buffer = new ArrayBuffer(8);
+  const view = new DataView(buffer);
+  view.setFloat64(0, value);
+  const bits = view.getBigUint64(0);
+  const exponent = Number((bits >> 52n) & 2047n);
+  const fraction = bits & ((1n << 52n) - 1n);
+  return exponent === 0 ? fraction : ((1n << 52n) | fraction) << BigInt(exponent - 1);
+}
+
+/** Capped proportional allocation; largest remainders tie in column order. */
+function distribute(widths: number[], caps: number[], weights: bigint[], budget: number): void {
+  while (budget > 0) {
+    const eligible = widths.map((_, i) => i).filter(i => widths[i]! < caps[i]! && weights[i]! > 0n);
+    if (eligible.length === 0) return;
+    const total = eligible.reduce((sum, i) => sum + weights[i]!, 0n);
+    const shares = eligible.map(i => {
+      const product = BigInt(budget) * weights[i]!;
+      return { i, amount: Number(product / total), remainder: product % total };
+    });
+    let leftovers = budget - shares.reduce((sum, s) => sum + s.amount, 0);
+    shares.sort((a, b) => a.remainder === b.remainder ? a.i - b.i : a.remainder > b.remainder ? -1 : 1);
+    for (const share of shares) {
+      if (leftovers > 0) { share.amount++; leftovers--; }
+      const added = Math.min(share.amount, caps[share.i]! - widths[share.i]!);
+      widths[share.i]! += added;
+      budget -= added;
+    }
+  }
+}
+
+/** Caller supplies measured natural widths and a feasible budget after all overhead. */
+export function allocateWidths<Row>(columns: readonly TableColumn<Row>[], natural: number[], budget: number, expand: boolean): number[] {
+  const widths = columns.map(c => c.width ?? c.minWidth ?? 1);
+  const caps = columns.map(c => c.width ?? c.maxWidth ?? Number.MAX_SAFE_INTEGER);
+  const targets = columns.map((_, i) => Math.max(widths[i]!, Math.min(caps[i]!, natural[i]!)));
+  const remaining = () => budget - widths.reduce((sum, w) => sum + w, 0);
+  distribute(widths, targets, targets.map((target, i) => BigInt(target - widths[i]!)), remaining());
+  if (expand) distribute(widths, caps, columns.map(c => c.width === undefined ? weight(c.grow ?? 1) : 0n), remaining());
+  return widths;
+}

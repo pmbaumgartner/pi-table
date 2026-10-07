@@ -1,4 +1,8 @@
-/** Public API draft; see PLAN.md before treating these types as stable. */
+/**
+ * Public API draft; see PLAN.md before treating these types as stable.
+ * Supports sizing, alignment, wrapping/ellipsis, borders and empty messages.
+ * Structural theme callbacks decorate after layout.
+ */
 export type CellValue = string | number | boolean | null | undefined;
 export type Alignment = "left" | "center" | "right";
 export type CellOverflow = "wrap" | "ellipsis";
@@ -8,12 +12,16 @@ export interface TableColumn<Row> {
   id: string;
   header: string;
   value: (row: Row) => CellValue;
-  /** Content width in terminal columns, excluding padding and borders. */
+  /** Positive safe integer content width, excluding padding; excludes min/max/grow. */
   width?: number;
+  /** Automatic minimum: positive safe integer, default 1. */
   minWidth?: number;
+  /** Automatic cap: positive safe integer >= minimum; absent means uncapped. */
   maxWidth?: number;
+  /** Finite nonnegative surplus weight (default 1); zero still gets natural sizing. */
   grow?: number;
   align?: Alignment;
+  /** Default wrap; ellipsis truncates each explicit line with … . */
   overflow?: CellOverflow;
 }
 
@@ -23,7 +31,12 @@ export interface CellContext<Row> {
   columnId: string;
 }
 
-/** Callbacks must preserve visible content and width. */
+/**
+ * Trusted synchronous, side-effect-free SGR decorators; preserve visible text/width.
+ * No cursor actions, OSC or other terminal commands. Called after layout on full
+ * aligned/padded segments, including multiline fillers. Empty messages are unstyled
+ * (no row context); their borders are decorated. Styled segments are SGR-isolated.
+ */
 export interface TableTheme<Row> {
   header?: (text: string, columnId: string) => string;
   border?: (text: string) => string;
@@ -33,11 +46,16 @@ export interface TableTheme<Row> {
 export interface TableOptions<Row> {
   columns: readonly TableColumn<Row>[];
   rows: readonly Row[];
+  /** Default none; simple/rounded Unicode grids or ASCII + - |. */
   border?: BorderStyle;
   showHeader?: boolean;
+  /** Rules between logical data rows, not wrapped lines; default false. */
   showRowSeparators?: boolean;
+  /** Nonnegative safe integer spaces per side, default 1. */
   padding?: number;
+  /** Distribute surplus after natural sizing; default false (content-sized). */
   expand?: boolean;
+  /** Zero-row message, default "No rows"; empty normalized text suppresses it. */
   emptyText?: string;
   theme?: TableTheme<Row>;
 }
