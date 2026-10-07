@@ -3,7 +3,7 @@ import { renderTable } from "./render.js";
 import type { TableColumn, TableOptions, TableTheme } from "./types.js";
 
 /**
- * Component scaffold. Rendering is intentionally unimplemented (PLAN.md Stage 1).
+ * Fixed-width plain-text table component.
  * The host owns redraw scheduling. Methods retain their binding in host wrappers.
  */
 export class Table<Row> implements Component {

@@ -4,7 +4,13 @@ A small, composable TypeScript table component for Pi extension interfaces.
 
 The goal is to make structured data easy to display in status widgets, inspection screens, and other extension-owned panels—without asking each extension author to manage terminal geometry or escape sequences.
 
-**Early development:** this repository is a scaffold, not a working table library. Rendering is not implemented, and the public API is still provisional.
+**Early development:** fixed-width plain-text rendering is implemented; the public API is still provisional. Automatic sizing, wrapping/ellipsis, empty-state messages, borders, center alignment, and styling are not implemented yet.
+
+## Current rendering
+
+Each column requires a positive integer `width` measured in terminal columns, excluding padding. Headers are shown by default; alignment defaults to left (`right` is also supported), with one space of horizontal padding per side (`padding: 0` removes it). Rows and headers support top-aligned multiline text and share literal-text normalization. Overlong lines are clipped at grapheme boundaries without an ellipsis for this initial stage.
+
+Output is content-sized. If the fixed widths and padding cannot fit, a clipped `Table needs at least N columns` notice is rendered instead. Width zero or no columns returns no lines. With no rows, only the enabled headers are rendered. The host owns row order and redraw scheduling.
 
 ## Vision
 
