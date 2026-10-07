@@ -46,9 +46,19 @@ Layout and sanitization happen first; header/body callbacks receive the full
 aligned, padded physical segment, including multiline filler blanks. Changed
 segments start/end with neutral SGR so unclosed styles cannot bleed into neighbors.
 Identity callbacks retain plain output. Empty messages have no row context and
-remain unstyled, while their borders are styled. `setTheme` replaces callbacks;
-`invalidate` and subsequent renders use current callbacks (no cache yet).
-The host owns invalidation/redraw, not the table. See the pending
+remain unstyled, while their borders are styled. `setTheme` replaces callbacks.
+Accessors and theme callbacks must be pure and synchronous.
+
+### Cache and updates
+
+The table caches only the most recent successful render width and output, returning
+an independent shallow array copy on every render. Changing width rebuilds output.
+`setRows`, `setColumns`, and `setTheme` always invalidate, even when passed the same
+object references; a failed `setColumns` leaves state and cached output unchanged.
+External mutations to rows, columns, formatter dependencies, or the host theme require
+a setter or `invalidate()` before rendering again. The host must also schedule redraw
+(e.g. `requestRender()`); invalidation alone does not redraw. The renderer owns no
+resources and needs no disposal hook. See the pending
 [Stage 3 manual checklist](docs/stage-3-theme.md).
 
 ## Integration examples
@@ -72,7 +82,8 @@ Both commands require `ctx.mode === "tui"`; `hasUI` alone would also allow RPC.
 The three content widths are 20, 12 and 8, totaling **46 terminal columns**
 with default padding. Narrower widths show the bounded notice, not responsive
 column sizing. The fixture resolves semantic header/status/background colors from the current
-`ctx.ui.theme` on every render, rather than retaining a replaced theme object. Titles, key hints, lifecycle and redraws belong to the
+`ctx.ui.theme` on every uncached render, rather than retaining a replaced theme object.
+After external theme changes, invalidate the table and request a host redraw. Titles, key hints, lifecycle and redraws belong to the
 consumer. No timers, subscriptions or disposal hook are needed here.
 
 **Verification boundary:** compile/build and non-interactive smoke checks pass

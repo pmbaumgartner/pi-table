@@ -11,6 +11,7 @@ export type BorderStyle = "none" | "simple" | "rounded" | "ascii";
 export interface TableColumn<Row> {
   id: string;
   header: string;
+  /** Pure synchronous accessor; external dependency changes require invalidation. */
   value: (row: Row) => CellValue;
   /** Positive safe integer content width, excluding padding; excludes min/max/grow. */
   width?: number;

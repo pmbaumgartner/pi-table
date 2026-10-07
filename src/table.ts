@@ -9,16 +9,23 @@ import type { TableColumn, TableOptions, TableTheme } from "./types.js";
  */
 export class Table<Row> implements Component {
   private options: TableOptions<Row>;
+  private cache: { width: number; lines: string[] } | undefined;
 
   constructor(options: TableOptions<Row>) {
     validateOptions(options);
     this.options = { ...options };
   }
 
-  render = (width: number): string[] => renderTable(this.options, width);
+  render = (width: number): string[] => {
+    if (this.cache?.width !== width) {
+      const lines = renderTable(this.options, width);
+      this.cache = { width, lines };
+    }
+    return this.cache.lines.slice();
+  };
 
   invalidate = (): void => {
-    // No cache yet. Add invalidation alongside caching in Stage 4.
+    this.cache = undefined;
   };
 
   setRows(rows: readonly Row[]): void {
