@@ -14,6 +14,3 @@ coverage/
 # Machine-specific files
 .DS_Store
 .kata.local.toml
-
-# Local planning reference; execution is tracked in Kata
-/PLAN.md

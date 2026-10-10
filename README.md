@@ -180,8 +180,7 @@ for data updates, so per-tick `setTheme` is unnecessary. Forward the host wrappe
 `invalidate()` to the table (or containing `Container`) so theme replacement
 clears cached ANSI; request a host redraw when you initiate external changes.
 Both examples use this pattern. See `examples/task-table.ts` for the shared
-status styling and the [theme validation report](docs/status-theme-validation.md)
-for automated versus actual runtime evidence.
+status styling.
 
 ### Cache and updates
 
@@ -195,8 +194,7 @@ caller-owned rows, columns and themes are retained by reference, never mutated.
 External mutations to rows, columns, formatter dependencies, or the host theme require
 a setter or `invalidate()` before rendering again. The host must also schedule redraw
 (e.g. `requestRender()`); invalidation alone does not redraw. The renderer owns no
-resources and needs no disposal hook. See the
-[Stage 3 manual checklist](docs/stage-3-theme.md).
+resources and needs no disposal hook.
 
 ## Integration examples
 
@@ -277,34 +275,12 @@ The inspection example demonstrates **paging, not scrolling or virtualization**.
 `examples/height-paging.ts` measures each candidate page, including header/frame
 costs, without splitting rows. It deliberately serves a small dataset, not large
 lists. The margin-free full-terminal overlay (`width`/`maxHeight: "100%"`) supplies
-a verified budget via public `tui.terminal.rows` in Pi 1.0.4. This is not a valid
+a height budget via public `tui.terminal.rows`. This is not a valid
 budget for ordinary custom screens or nested components. If a row cannot fit,
 inspection shows a notice; if controls consume the budget, it retains `q: close`
 and a resize notice when space permits. At extreme widths text cannot all be
 visible, but `q` and configured cancellation remain active. Unknown host height
 produces a close/recovery notice, not a claim of bounded paging.
-See [height-budget validation](docs/height-budget-validation.md).
-
-**Verification boundary:** compile/build and non-interactive smoke checks pass
-against Pi coding-agent/TUI **1.0.4**, Node **24.13.1** and TypeScript **6.0.3**.
-Peter reported that the real-session Container/widget/custom-screen checklist
-passed without errors in both regular and fullscreen display modes.
-See [Stage 1 evidence](docs/stage-1-integration.md) for release references and
-the distinction between automated and user-reported checks.
-Those Stage 1 checks were not a packed, independent consumer test; later
-packed-consumer evidence is linked below.
-Stage 4 automated integration checks use a stub host. Additional actual Pi PTY
-checks observed live updates, widget resizing, reopening and reload in both
-modes; see [Stage 5 evidence and remaining checks](docs/stage-5-validation.md).
-Follow-up checks covered active theme replacement, all pages/end bounds,
-screen resize, repeated reload and new-session cleanup. Actual terminal-emulator
-grids and cell styles were inspected. The original non-overlay screen clipped
-bottom hints at 80×12 fullscreen; the current managed overlay fits its own content
-and controls at that size in both modes, with short/narrow recovery and reopening
-verified in the [height-budget report](docs/height-budget-validation.md).
-This does not make arbitrary surrounding host composition height-bounded.
-Physical font rendering and contrast against a user's terminal background were
-not inspected.
 
 ## Design principles
 
@@ -328,27 +304,15 @@ npm pack --dry-run
 
 Implementation work and acceptance criteria are tracked in Kata project `pi-table`, under milestone `c8x2`. Run `kata show c8x2` for the roadmap.
 
-## Validation and release gates
+## Requirements and release
 
-Use [rendering validation](docs/stage-5-validation.md) and
-[performance guidance](docs/performance.md) for recorded checks and practical
-limits; do not infer a supported row count from the demo. An uncached render
-processes the supplied dataset; the one-width cache is not virtualization.
-The [packed-consumer report](docs/packed-consumer.md) records actual tarball
-installation, public imports, declaration checks and remaining acceptance gates.
-
-The tested development baseline is Node **24**, Pi coding-agent/TUI **1.0.4**
-and TypeScript **6.0.3**. The wildcard TUI peer dependency is packaging policy,
-not evidence of compatibility with other Pi versions.
+Requires Node.js **24** and Pi coding-agent/TUI **1.1.0** or newer; development
+uses TypeScript **6.0.3**. An uncached render processes the whole supplied
+dataset; the one-width cache is not virtualization, so do not infer a supported
+row count from the demo.
 
 The owner approved **MIT** and version **0.1.0** for release preparation while
 local manual testing continues. Keep `private: true` and `@local/pi-table` for
 that testing. Before public release, the owner must approve the final publishable
 name and scope ownership, complete the remaining local acceptance testing, and
 explicitly authorize publication.
-
-An independent packed consumer passed public-import/declaration checks and
-actual updating-table PTY checks in both Pi modes using the earlier 0.0.0
-artifact; see its report for exact artifacts and evidence boundaries. Metadata
-changes do not imply new interactive acceptance. These technical checks and the
-0.1.0 version do not authorize publication.

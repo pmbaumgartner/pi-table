@@ -17,9 +17,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "docs",
-    "README.md",
-    "PLAN.md"
+    "README.md"
   ],
   "sideEffects": false,
   "scripts": {
@@ -30,11 +28,11 @@
     "prepack": "npm run build"
   },
   "peerDependencies": {
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-tui": ">=1.1.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.0.4",
-    "@earendil-works/pi-tui": "1.0.4",
+    "@earendil-works/pi-coding-agent": "1.1.0",
+    "@earendil-works/pi-tui": "1.1.0",
     "jiti": "2.7.0",
     "typescript": "6.0.3"
   }

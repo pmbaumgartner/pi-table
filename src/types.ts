@@ -1,5 +1,4 @@
 /**
- * Public API draft; see PLAN.md before treating these types as stable.
  * Supports sizing, alignment, wrapping/ellipsis, borders and empty messages.
  * Structural theme callbacks decorate after layout.
  */

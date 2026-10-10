@@ -12,7 +12,7 @@ function isolate(text: string, styled: string): string {
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-// Pi 1.0.4 can emit an over-width line for a glyph wider than the column.
+// Pi's wrapper can emit an over-width line for a glyph wider than the column.
 // Replace only such indivisible glyphs with "?", retaining all later text.
 function wrapLine(text: string, width: number): string[] {
   const representable = Array.from(graphemes.segment(text), ({ segment }) =>
