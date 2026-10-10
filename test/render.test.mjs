@@ -63,9 +63,19 @@ test("zero, false and nullish cells retain literal value semantics", () => {
 test("narrow layouts return a bounded notice and width zero returns no lines", () => {
   const table = new Table({ columns, rows: [{ name: "too long", count: 1000 }] });
   assert.deepEqual(table.render(0), []);
-  assert.deepEqual(table.render(11), ["Table needs"]);
-  assert.deepEqual(table.render(1), ["T"]);
+  assert.deepEqual(table.render(11), ["Needs 12 c…"]);
+  assert.deepEqual(table.render(1), ["…"]);
   assert.deepEqual(table.render(12), [" Name     N ", " too …  10… "]);
+  const required23 = new Table({
+    columns: [{ id: "name", header: "Name", width: 21, value: row => row }],
+    rows: [], emptyText: "",
+  });
+  assert.deepEqual(required23.render(18), ["Needs 23 cells"]);
+  assert.deepEqual(required23.render(10), ["Needs 23 …"]);
+  assert.deepEqual(required23.render(1), ["…"]);
+  assert.deepEqual(required23.render(0), []);
+  assert.deepEqual(required23.render(22), ["Needs 23 cells"]);
+  assert.deepEqual(required23.render(23), [" Name                  "]);
 });
 
 test("Unicode overflow stays width-bounded even when a wide glyph cannot fit", () => {
@@ -141,9 +151,9 @@ test("invalid configuration rejects eagerly and failed setColumns is atomic", ()
 
 test("impossible minima report exact required width without calling accessors", () => {
   const table = new Table({ columns: [auto("a", { minWidth: 30, value: () => { throw Error("must not run"); } })], rows: [1] });
-  assert.deepEqual(table.render(29), ["Table needs at least 32 colum"]);
+  assert.deepEqual(table.render(29), ["Needs 32 cells"]);
   const huge = new Table({ columns: [auto("a", { width: Number.MAX_SAFE_INTEGER })], rows: [], emptyText: "", padding: Number.MAX_SAFE_INTEGER });
-  assert.deepEqual(huge.render(40), ["Table needs at least 27021597764222973 c"]);
+  assert.deepEqual(huge.render(40), ["Needs 27021597764222973 cells"]);
 });
 
 const single = (text, width, extra = {}) => new Table({
@@ -200,7 +210,7 @@ test("empty messages follow headers and use allocated table width", () => {
   for (const emptyText of ["", "\x1b[31m\x1b[0m\x00"]) {
     assert.deepEqual(new Table({ ...options, emptyText }).render(80), ["H       "]);
   }
-  assert.deepEqual(new Table({ ...options, emptyText: "hello" }).render(1), ["T"]);
+  assert.deepEqual(new Table({ ...options, emptyText: "hello" }).render(1), ["…"]);
   assert.deepEqual(new Table({ ...options, columns: [], emptyText: "hello" }).render(80), []);
   assert.deepEqual(new Table(options).render(0), []);
 });
@@ -294,7 +304,7 @@ test("border overhead is required and all narrow decorated states remain bounded
   let calls = 0;
   const columns = [{ id: "a", header: "界\nA", minWidth: 2, value: r => { calls++; return r; } },
     { id: "b", header: "B", minWidth: 2, value: r => r }];
-  assert.deepEqual(new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(6), ["Table "]);
+  assert.deepEqual(new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(6), ["Needs…"]);
   assert.equal(calls, 0);
   assert.equal(new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(25)[0], "+--+--+");
   for (const border of ["none", "simple", "rounded", "ascii"]) {

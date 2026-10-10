@@ -21,13 +21,13 @@ function checkResponsive(component, primary) {
     const plain = lines.map(stripTerminalSequences).join("\n");
     if (width >= 10) {
       assert.match(plain, primary);
-      assert.doesNotMatch(plain, /Table needs/);
+      assert.doesNotMatch(plain, /Needs \d+ cells/);
       const header = lines.map(stripTerminalSequences).find(line => /\bTask\b/.test(line) && !/inspection/.test(line));
       assert.ok(header);
       assert.equal(/\bStatus\b/.test(header), width >= 40);
       assert.equal(/\bTime\b/.test(header), width >= 80);
     } else if (width === 0) assert.deepEqual(lines, []);
-    else assert.match(plain, /^Table/m);
+    else assert.match(plain, /^Needs/m);
   }
 }
 
@@ -51,7 +51,7 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
   assert.ok(narrow.length > view.render(80).length, "primary names wrap at narrow widths");
   assert.match(narrow.map(stripTerminalSequences).join("\n"), /第二行/);
   assert.ok(narrow.every(line => visibleWidth(line) <= 40));
-  assert.equal(view.render(9).map(stripTerminalSequences).join("\n"), "Table nee");
+  assert.equal(view.render(9).map(stripTerminalSequences).join("\n"), "Needs 10…");
   assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
   table.setRows([{ name: "New task", status: "Done", seconds: 4 }]);
   assert.match(view.render(40).map(stripTerminalSequences).join("\n"), /New task\s+Done/);
