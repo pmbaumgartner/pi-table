@@ -13,7 +13,7 @@ Verified an **actual `npm pack` tarball**, not a dry run, workspace link, or sou
 - Original 30-file baseline remains at `/tmp/pi-table-bpst-packed/artifacts/local-pi-table-0.0.0.tgz` (SHA-256 `389a359dad209ebd903dff0e6dbdccd862e8248acbb23f00e23ae634349bb604`).
 - npm reported `bundled: []`.
 
-The latest archive includes the then-current README and all six docs, including the previous revision of this document; it precedes the runtime-results update below. `latest-pack.json` records the exact file inventory and the retained tarball is the authoritative tested snapshot, not the moving working tree. **Re-pack and repeat installation after those changes**; do not expect the same checksum or file count. The metadata (`@local/pi-table`, `0.0.0`, `private: true`, `UNLICENSED`) is intentional and unchanged. Owner approval of final name/license remains a release gate. Nothing was published.
+The latest archive includes the then-current README and all six docs, including the previous revision of this document; it precedes the runtime-results update below. `latest-pack.json` records the exact file inventory and the retained tarball is the authoritative tested snapshot, not the moving working tree. **Re-pack and repeat installation after those changes**; do not expect the same checksum or file count. That tested snapshot used `@local/pi-table`, `0.0.0`, `private: true` and `UNLICENSED`. The owner has since approved version **0.1.0** and **MIT**, retaining `@local/pi-table` and `private: true` for continued local manual testing. Final public naming/scope ownership, local acceptance and publication authorization remain release gates. Nothing was published.
 
 ## Shipped contents and dependency boundary
 
@@ -107,7 +107,9 @@ After installing the latest actual tarball and copying the revised fixture, `nod
 Broader resize, active theme replacement and terminal-emulator composition checks
 are recorded for the main examples in [Stage 5 validation](stage-5-validation.md),
 not claimed for this consumer. Physical font/contrast and arbitrary terminal
-sizes are not guaranteed. Owner approval of package name/license is unresolved;
-this evidence does **not** declare v0.1 ready or authorize publication.
+sizes are not guaranteed. MIT and version 0.1.0 are now approved for release
+preparation, but final public naming, further local acceptance and publication
+authorization remain outstanding. This historical runtime evidence does **not**
+declare v0.1 ready or authorize publication.
 Final documentation-only re-packs can be recorded in Kata without recursively
 embedding a tarball's own checksum in its shipped report.

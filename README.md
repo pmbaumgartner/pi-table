@@ -6,8 +6,10 @@ The goal is to make structured data easy to display in status widgets, inspectio
 
 The display component implements sizing, wrapping/ellipsis, borders, structural
 styling and cached updates. The API remains provisional until release approval.
-The package is private: `@local/pi-table` **0.0.0**, **UNLICENSED**; publication
-is not authorized.
+The package is private: `@local/pi-table` **0.1.0**, licensed under
+[MIT](LICENSE). The owner approved this version and license for continued local
+manual testing; the package name is retained for testing, not approved for a
+public release. Publication is not authorized.
 
 ## Public API
 
@@ -289,7 +291,8 @@ Peter reported that the real-session Container/widget/custom-screen checklist
 passed without errors in both regular and fullscreen display modes.
 See [Stage 1 evidence](docs/stage-1-integration.md) for release references and
 the distinction between automated and user-reported checks.
-This is not yet a packed, independent consumer test.
+Those Stage 1 checks were not a packed, independent consumer test; later
+packed-consumer evidence is linked below.
 Stage 4 automated integration checks use a stub host. Additional actual Pi PTY
 checks observed live updates, widget resizing, reopening and reload in both
 modes; see [Stage 5 evidence and remaining checks](docs/stage-5-validation.md).
@@ -338,10 +341,14 @@ The tested development baseline is Node **24**, Pi coding-agent/TUI **1.0.4**
 and TypeScript **6.0.3**. The wildcard TUI peer dependency is packaging policy,
 not evidence of compatibility with other Pi versions.
 
-Before release, the owner must choose and approve a publishable package name
-(and scope ownership), choose a license and approve its terms, and explicitly
-authorize publication. Keep `private: true`, `@local/pi-table` 0.0.0 and
-`UNLICENSED` until those decisions are made. An independent packed consumer
-passed public-import/declaration checks and actual updating-table PTY checks in
-both Pi modes; see its report for exact artifacts and evidence boundaries.
-These technical checks do not authorize publication or settle owner decisions.
+The owner approved **MIT** and version **0.1.0** for release preparation while
+local manual testing continues. Keep `private: true` and `@local/pi-table` for
+that testing. Before public release, the owner must approve the final publishable
+name and scope ownership, complete the remaining local acceptance testing, and
+explicitly authorize publication.
+
+An independent packed consumer passed public-import/declaration checks and
+actual updating-table PTY checks in both Pi modes using the earlier 0.0.0
+artifact; see its report for exact artifacts and evidence boundaries. Metadata
+changes do not imply new interactive acceptance. These technical checks and the
+0.1.0 version do not authorize publication.
