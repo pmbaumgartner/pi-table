@@ -356,6 +356,11 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
   resize recovery, but hidden or non-fitting targets cannot be activated.
   Pi owns completion, disposal and editor-focus restoration.
 
+See [the opt-in tool-result recipe](docs/tool-result.md) for a collapsed summary,
+bounded responsive Table preview and full-value detail dialog using Pi’s shipped
+`todo` example. Load `examples/tool-result.ts` explicitly; library imports register
+nothing.
+
 Both commands require `ctx.mode === "tui"`; `hasUI` alone would also allow RPC.
 Responsive layouts are the recommended starting point. Both examples use
 `examples/task-table.ts`: task names are flexible (`minWidth: 8`, wrapping by

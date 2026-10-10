@@ -1,0 +1,63 @@
+# Tool-result table recipe (Pi 1.1.0)
+
+This opt-in adapter restyles **list results of the installed Pi `todo` example**.
+It adds no agent-facing tool and changes neither execution nor model content.
+The library itself registers nothing. No chat or tool-result event interception
+is used. The adapter deliberately overrides that tool's result renderer for list
+calls; it delegates other actions and tools to the existing renderer.
+
+From this checkout:
+
+```sh
+npm run build
+pi --no-extensions \
+  --extension ./node_modules/@earendil-works/pi-coding-agent/examples/extensions/todo.ts \
+  --extension ./examples/tool-result.ts
+```
+
+Explicitly loading `todo.ts` supplies the domain operation, not a table tool.
+Ask Pi to add several todos (including a long or multiline value), then list
+these todos. The original todo tool sends full todo text to the model, so print,
+JSON, and RPC consumers still get useful results without the TUI adapter.
+For a real large-result producer, bound model-facing content during execution
+and supply a durable file/resource reference; do not truncate data in a renderer.
+
+## Preview and detail
+
+Collapsed: target (`Todos list`), final/partial/failure state, total and done
+counts, no dataset. Expanded using Pi's configured tools-expand binding
+(default Ctrl+O): at most five single-line rows, capped at 100 columns. At less
+than 60 columns state disappears; below 20 only todo text remains. Whitespace
+is flattened **only in the preview**; cells use ellipsis. The footer discloses
+omitted rows (zero included), shortened values and hidden columns. Very narrow
+terminals may truncate notices as well; expand the terminal for their full text.
+
+Run `/table-todo-detail` for the latest final list on the current branch, or
+`/table-todo-detail <result ID>` for a specific list. The expanded preview prints
+its result ID. This supported `ctx.ui.editor` dialog contains **all rows and
+unaltered multiline/full values as JSON**, including rows never previewed.
+Navigate and copy using the host editor/terminal; exit normally or cancel. Edits are
+always discarded. It works with the supported RPC editor dialog too. Unknown
+IDs and branches with no list results produce a warning, not stale data.
+Partial snapshots are labeled updating; detail becomes available when the
+final result has been persisted. Failed results without structured details show
+the supplied failure text with unavailable counts, never a fabricated empty
+success. In non-UI modes full values remain in original tool content/details;
+this dialog command explicitly errors rather than silently doing nothing.
+
+## Integration contract
+
+`examples/tool-result.ts` imports `Table` from `@local/pi-table`, not source
+internals. It adapts the shipped todo details (`action`, `todos`, optional
+`error`) and validates that shape. If adopting another domain tool, change the
+name, details adapter and branch lookup together. The command resolves data
+from persisted results on demand, so reload/branch changes need no renderer
+state reconstruction. The preview does no IO and never mutates domain rows.
+A new component is built for each partial/final callback, avoiding stale rows
+and error state. Rendering recomputes responsive columns, and `invalidate()`
+clears Table's cached themed cells; theme callbacks read the injected current
+Theme. Pi retains its default tool shell and call renderer.
+
+Focused checks: `node --test test/tool-result.test.mjs` (after `npm run build`),
+or `npm run check`. Tests cover bounded collapse/expansion, resize down/back,
+partial/failure/empty states, theme invalidation, and exact full detail retrieval.
