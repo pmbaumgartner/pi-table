@@ -298,7 +298,12 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   assert.match(screenText(), /page 1\/1/, "resize clamps the selected page before rendering");
   terminal.rows = 10;
   assert.match(screenText(), /page 1\/4/);
+  draw(40); // Time is hidden, but its full sorting definition remains available.
   component.handleInput("s");
+  const hiddenTimeSort = draw(40).map(stripTerminalSequences).join("\n");
+  assert.doesNotMatch(hiddenTimeSort, /\bTime\b/);
+  assert.ok(hiddenTimeSort.includes("Task 23") && hiddenTimeSort.includes("Task 05"));
+  assert.ok(hiddenTimeSort.indexOf("Task 23") < hiddenTimeSort.indexOf("Task 05"));
   assert.match(screenText(), /page 1\/\d+.*time descending/);
   assert.ok(screenText().indexOf("Task 23") < screenText().indexOf("Task 05"));
   component.handleInput("s");

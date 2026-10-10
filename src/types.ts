@@ -7,11 +7,20 @@ export type Alignment = "left" | "center" | "right";
 export type CellOverflow = "wrap" | "ellipsis";
 export type BorderStyle = "none" | "simple" | "rounded" | "ascii";
 
+export type SortDirection = "ascending" | "descending";
+
+export interface RowSortOptions {
+  columnId: string;
+  direction: SortDirection;
+}
+
 export interface TableColumn<Row> {
   id: string;
   header: string;
   /** Pure synchronous accessor; external dependency changes require invalidation. */
   value: (row: Row) => CellValue;
+  /** Pure synchronous row comparator for sortRows; Table ignores this metadata. */
+  compare?: (a: Row, b: Row) => number;
   /** Positive safe integer content width, excluding padding; excludes min/max/grow. */
   width?: number;
   /** Automatic minimum: positive safe integer, default 1. */

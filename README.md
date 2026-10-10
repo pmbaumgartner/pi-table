@@ -52,13 +52,44 @@ optional settings reset to their defaults, and omitting `theme` removes styling.
 Use the convenience setters to change only rows, columns or theme. There is no
 disposal or input API.
 
-The entry point exports `Table` and the types `CellValue`, `Alignment`,
+The entry point exports `Table`, `sortRows`, and the types `CellValue`, `Alignment`,
 `CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
-`TableOptions<Row>`, `TableTheme<Row>`, `TableMeasurement` and `TableRowRange`.
+`TableOptions<Row>`, `TableTheme<Row>`, `TableMeasurement`, `TableRowRange`,
+`SortDirection` and `RowSortOptions`.
 Accessors return literal strings,
 numbers, booleans, `null` or `undefined`: `0` and `false` remain visible, while
 nullish values become empty cells. Importing the library registers no commands
 and starts no timers; only the explicitly loaded examples do so.
+
+## Row sorting
+
+`sortRows(rows, columns, { columnId, direction })` returns a new array of the
+original rows. `SortDirection` is `"ascending" | "descending"`; ties preserve
+input order in both directions. Supply a pure synchronous `compare(a, b)` on
+sortable columns, returning a negative/zero/positive number like `Array.sort`.
+Comparators receive underlying rows, never formatted cells; there is no lexical
+fallback. `Table` ignores comparator metadata and never sorts automatically.
+
+```ts
+import { sortRows, type TableColumn } from "@local/pi-table";
+
+const definitions: readonly TableColumn<Task>[] = [
+  { id: "time", header: "Time", value: row => `${row.seconds}s`,
+    compare: (a, b) => a.seconds - b.seconds },
+];
+// Sort the entire dataset BEFORE slicing or fitting height-budgeted pages.
+const ordered = sortRows(rows, definitions, {
+  columnId: "time", direction: "descending",
+});
+table.setRows(ordered.slice(pageStart, pageEnd));
+```
+
+Keep full sorting definitions separately from any responsive display subset so
+hidden columns remain sortable. Unknown IDs throw `Error` with
+`Unknown sort column ID: "<id>"`; columns without `compare` throw `Error` with
+`Sort column "<id>" has no comparator`, even for empty input. Consumers own sort
+state, input, paging, and redraw requests; the helper mutates neither rows nor
+columns (comparators must also avoid mutation).
 
 ## Current rendering
 

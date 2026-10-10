@@ -1,6 +1,7 @@
 import { rawKeyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import { createTaskTable, taskColumns } from "./task-table.js";
+import { sortRows } from "@local/pi-table";
+import { createTaskTable, taskColumns, taskColumnDefinitions } from "./task-table.js";
 import type { Task } from "./task-table.js";
 import type { TablePage } from "./height-paging.js";
 import { fitTablePages } from "./height-paging.js";
@@ -62,7 +63,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           lines = [caption, ...body, ...hints];
         };
         const preparePages = () => {
-          ordered = byTime ? [...rows].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)) : rows;
+          ordered = byTime ? sortRows(rows, taskColumnDefinitions, { columnId: "time", direction: "descending" }) : rows;
           if (width > 0 && Number.isSafeInteger(height) && height >= 1) {
             table.setColumns(taskColumns(width));
             const budget = Math.max(0, height - 2);

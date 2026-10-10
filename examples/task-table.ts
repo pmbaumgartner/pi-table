@@ -33,24 +33,24 @@ export function liveTasks(tick: number): Task[] {
   });
 }
 
-const columns: readonly TableColumn<Task>[] = [
+export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
   { id: "name", header: "Task", value: row => row.name, minWidth: 8 },
   { id: "status", header: "Status", value: row => row.status, width: 7, overflow: "ellipsis" },
-  { id: "time", header: "Time", value: row => `${row.seconds}s`, width: 4, align: "right", overflow: "ellipsis" },
+  { id: "time", header: "Time", value: row => `${row.seconds}s`, compare: (a, b) => a.seconds - b.seconds, width: 4, align: "right", overflow: "ellipsis" },
 ];
-const primaryColumns = columns.slice(0, 2);
-const nameColumn = columns.slice(0, 1);
+const primaryColumns = taskColumnDefinitions.slice(0, 2);
+const nameColumn = taskColumnDefinitions.slice(0, 1);
 
 /** Consumer policy: elapsed time disappears below 80, status below 40. */
 export function taskColumns(width: number): readonly TableColumn<Task>[] {
-  return width >= 80 ? columns : width >= 40 ? primaryColumns : nameColumn;
+  return width >= 80 ? taskColumnDefinitions : width >= 40 ? primaryColumns : nameColumn;
 }
 
 /** Shared responsive fixture; the core still enforces every supplied minimum. */
 export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table<Task> {
   return new Table<Task>({
     theme: typeof theme === "function" ? taskTheme(theme) : theme ?? {},
-    columns,
+    columns: taskColumnDefinitions,
     expand: true,
     rows: liveTasks(0),
   });
