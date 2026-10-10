@@ -8,7 +8,7 @@ import { Table } from "../dist/index.js";
 const jiti = createJiti(import.meta.url);
 const { default: widgetExample } = await jiti.import("../examples/widget.ts");
 const { default: screenExample, createTaskPicker, screenTasks } = await jiti.import("../examples/custom-screen.ts");
-const { taskTheme, createTaskTable, taskTableView, taskColumns } = await jiti.import("../examples/task-table.ts");
+const { taskTheme, createTaskTable, taskTableView } = await jiti.import("../examples/task-table.ts");
 const { fitTablePages } = await jiti.import("../examples/height-paging.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
@@ -241,47 +241,69 @@ test("height paging fits complete multiline rows and frame, isolating oversized 
   }
 });
 
-test("picker refits with isolated probes matching displayed layout across breakpoints", t => {
+test("picker fits complete responsive pages without transient display rows or selection", t => {
   initTheme("dark", false);
   const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
-  const rows = screenTasks().map(row => ({ ...row,
-    name: `${row.name} with a longer wrapping description`,
+  let rows = Array.from("ABCDEFGH", letter => ({
+    id: letter, name: letter.repeat(30), status: "ok", seconds: 1,
   }));
   const table = createTaskTable(() => plainTheme);
-  const rowWrites = [], selectionWrites = [];
-  const setRows = table.setRows.bind(table), setSelection = table.setSelection.bind(table);
-  t.mock.method(table, "setRows", next => { rowWrites.push(next); setRows(next); });
-  t.mock.method(table, "setSelection", next => { selectionWrites.push(next); setSelection(next); });
+  const results = [];
   const picker = createTaskPicker({ terminal: { columns: 84, rows: 14 }, requestRender() {} },
-    () => plainTheme, bindings, () => {}, rows, () => true, table);
-  const oracle = createTaskTable(() => plainTheme);
-  oracle.setSelection({ rowIndex: null, focused: true });
-  for (const width of [80, 79, 40, 39, 20, 9, 40, 80, 100]) {
-    rowWrites.length = 0; selectionWrites.length = 0;
-    // Changing height also forces the initial-width iteration to refit.
-    picker.prepareViewport(width + 4, 15);
-    oracle.setColumns(taskColumns(width));
-    const pages = fitTablePages(oracle, rows, width, 9);
-    const first = pages[0];
-    assert.deepEqual(rowWrites, [rows.slice(first.start, first.end)],
-      `only the presented slice is installed at width ${width}`);
-    assert.deepEqual(selectionWrites, [{ rowIndex: 0, focused: true }],
-      "fitting never clears the displayed selection");
-    oracle.setRows(rows.slice(first.start, first.end));
-    oracle.setSelection({ rowIndex: 0, focused: true });
-    assert.deepEqual(table.render(width), oracle.render(width), "same exact layout with selection gutter");
-    const rendered = picker.render(width).map(stripTerminalSequences).join("\n");
-    if (width >= 40) assert.match(rendered, new RegExp(`page 1/${pages.length}\\b`));
-    assert.ok(picker.render(width).length <= 13);
+    () => plainTheme, bindings, row => results.push(row), rows, () => true, table);
+  let allowedRows, installedRows = rows.slice(0, 7);
+  const setRows = table.setRows.bind(table), setSelection = table.setSelection.bind(table);
+  // Observe every display write, including temporary writes restored before rendering.
+  // Repeated presentation writes are fine; candidate slices and cleared selection are not.
+  t.mock.method(table, "setRows", next => {
+    assert.ok(allowedRows.some(slice => slice.length === next.length &&
+      slice.every((row, index) => row === next[index])), "only a presented page may reach the display");
+    installedRows = next;
+    setRows(next);
+  });
+  t.mock.method(table, "setSelection", next => {
+    assert.equal(installedRows[next?.rowIndex]?.id, "A", "fitting preserves the selected identity");
+    assert.equal(next.focused, true);
+    setSelection(next);
+  });
+  const assertPage = (width, pageRows, page, total, selected = pageRows[0]) => {
+    const lines = picker.render(width);
+    assert.ok(lines.length <= 12, "picker fits host height including chrome");
+    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    const body = lines.map(stripTerminalSequences).join("\n");
+    for (const row of rows) {
+      assert.equal(body.split(row.id).length - 1, pageRows.includes(row) ? 30 : 0,
+        `all or none of row ${row.id} at width ${width}`);
+    }
+    assert.match(body, new RegExp(`→.*${selected.id}`));
+    if (width >= 39) assert.match(lines.map(stripTerminalSequences).join("\n"),
+      new RegExp(`page ${page}/${total}\\b`));
+  };
+  // Eight body lines: one header, then seven one-line or three two-line rows.
+  // At 40 status leaves 27 name cells; at 39 it disappears, leaving 35.
+  // At 20 there are 16 name cells. These boundaries do not use fitTablePages.
+  for (const [width, count] of [[80, 7], [40, 3], [39, 7], [20, 3], [40, 3], [80, 7]]) {
+    const first = rows.slice(0, count);
+    allowedRows = [installedRows, first];
+    picker.prepareViewport(width + 4, 14);
+    assertPage(width, first, 1, Math.ceil(rows.length / count));
   }
-  rowWrites.length = 0; selectionWrites.length = 0;
-  picker.updateRows(rows.map(row => ({ ...row, name: row.name + " refreshed" })));
-  assert.equal(rowWrites.length, 1, "refresh installs only the presented slice");
-  assert.deepEqual(selectionWrites, [{ rowIndex: 0, focused: true }]);
-  rowWrites.length = 0; selectionWrites.length = 0;
-  picker.handleInput("s");
-  assert.equal(rowWrites.length, 1, "sorting installs only the presented slice");
-  assert.deepEqual(selectionWrites, [{ rowIndex: 0, focused: true }]);
+  rows = rows.map(row => ({ ...row, seconds: 2 }));
+  allowedRows = [installedRows, rows.slice(0, 7)];
+  picker.updateRows(rows);
+  assertPage(80, rows.slice(0, 7), 1, 2);
+  picker.handleInput("s"); // Ascending sort keeps A selected while fitting again.
+  assertPage(80, rows.slice(0, 7), 1, 2);
+  // Navigation changes the target deliberately, unlike fitting.
+  t.mock.restoreAll();
+  picker.handleInput("\x1b[6~");
+  assertPage(80, rows.slice(7), 2, 2);
+  picker.prepareViewport(44, 14);
+  assertPage(40, rows.slice(6), 3, 3, rows[7]);
+  picker.prepareViewport(84, 14);
+  assertPage(80, rows.slice(7), 2, 2);
+  picker.handleInput("\r");
+  assert.deepEqual(results, [rows[7]], "resize preserves the chosen row object");
 });
 
 test("picker preserves identity across pages, sort, resize and completes once", () => {
@@ -326,33 +348,33 @@ test("picker preserves identity across pages, sort, resize and completes once", 
   assert.deepEqual(picker.render(76), final);
 });
 
-test("picker reconciles refresh/removal, sorts full definitions and navigation does not refit", t => {
+test("picker reconciles refresh/removal, sorts full definitions and navigation does not refit", () => {
   initTheme("dark", false);
   const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
-  const rows = screenTasks();
-  let measures = 0;
+  let readableRows;
+  const rows = screenTasks().map(row => ({ ...row, get name() {
+    if (readableRows) assert.ok(readableRows.has(row.id),
+      "navigation must not evaluate off-page fitting candidates");
+    return row.name;
+  } }));
   const table = createTaskTable();
-  const original = table.measure;
-  t.mock.method(table, "measure", (...args) => { measures++; return original(...args); });
-  let candidateWrites = 0;
-  const setRows = table.constructor.prototype.setRows;
-  t.mock.method(table.constructor.prototype, "setRows", function(next) {
-    if (this !== table) candidateWrites++;
-    return setRows.call(this, next);
-  });
   const results = [];
   const picker = createTaskPicker({ terminal: { columns: 80, rows: 14 }, requestRender() {} },
     () => plainTheme, bindings, row => results.push(row), rows, () => true, table);
   const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
-  const fitted = measures, candidates = candidateWrites;
-  assert.ok(candidates > 0, "initial fitting measures candidates on a separate table");
+  // Allow zero, one or many evaluations of the presented page, on any table.
+  // Refitting candidate pages would read rows outside that page.
+  readableRows = new Set(rows.slice(0, 6).map(row => row.id));
   picker.handleInput("\x1b[B");
-  assert.equal(measures - fitted, 1, "ordinary movement measures only installed slice");
-  assert.equal(candidateWrites, candidates, "ordinary navigation does not refit the probe");
+  assert.match(plain(), /→.*Task 02/);
+  readableRows = new Set(rows.slice(6, 12).map(row => row.id));
   picker.handleInput("\x1b[6~");
-  assert.equal(candidateWrites, candidates, "page navigation does not refit the probe");
+  assert.match(plain(), /→.*Task 07/);
+  assert.match(plain(), /Multiline task detail/);
+  readableRows = new Set(rows.slice(0, 6).map(row => row.id));
   picker.handleInput("\x1b[5~"); picker.handleInput("\x1b[B");
-  assert.equal(candidateWrites, candidates, "return navigation does not refit the probe");
+  assert.match(plain(), /→.*Task 02/);
+  readableRows = undefined;
   picker.handleInput("s"); picker.handleInput("s");
   assert.match(plain(), /task descending/);
   assert.match(plain(), /→.*Task 02/);
