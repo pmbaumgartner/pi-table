@@ -35,7 +35,7 @@ export interface CellContext<Row> {
  * Trusted synchronous, side-effect-free SGR decorators; preserve visible text/width.
  * No cursor actions, OSC or other terminal commands. Called after layout on full
  * aligned/padded segments, including multiline fillers. Empty messages have no row
- * context. Styled segments are SGR-isolated.
+ * context. Decorators must close their own attributes; no full SGR resets are added.
  */
 export interface TableTheme<Row> {
   header?: (text: string, columnId: string) => string;

@@ -71,11 +71,11 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
   const makeTheme = offset => ({
     fg: (role, value) => {
       calls.push([role, value, false]);
-      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[role] + offset}m${value}`;
+      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[role] + offset}m${value}\x1b[39m`;
     },
     style: (value, { fg, bold }) => {
       calls.push([fg, value, bold]);
-      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[fg] + offset};1m${value}`;
+      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[fg] + offset};1m${value}\x1b[39;22m`;
     },
   });
   let active = makeTheme(0);
@@ -100,7 +100,7 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
     ["muted", "Queued  ", false], ["muted", "        ", false],
     ["accent", "Running ", true], ["success", "Done    ", false],
   ]);
-  // Interpret the intentionally unclosed test styles at each visible character.
+  // Interpret the self-closing test styles at each visible character.
   const states = line => {
     let fg = null, bold = false;
     const result = [];
@@ -109,6 +109,8 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
         for (const code of token.slice(2, -1).split(";").map(Number)) {
           if (code === 0) { fg = null; bold = false; }
           else if (code === 1) bold = true;
+          else if (code === 22) bold = false;
+          else if (code === 39) fg = null;
           else if (code >= 30 && code <= 37) fg = code;
         }
       } else result.push({ fg, bold });

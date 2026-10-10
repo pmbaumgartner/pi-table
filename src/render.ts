@@ -3,13 +3,6 @@ import { allocateWidths, requiredWidth, validateOptions } from "./layout.js";
 import { normalizeCellText } from "./cell-text.js";
 import type { TableMeasurement, TableOptions } from "./types.js";
 
-const reset = "\x1b[0m";
-
-// Trusted decorators only. Identity callbacks retain byte-for-byte plain output.
-function isolate(text: string, styled: string): string {
-  return styled === text ? text : reset + styled + reset;
-}
-
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 // Pi's wrapper can emit an over-width line for a glyph wider than the column.
@@ -79,7 +72,7 @@ export function renderTable<Row>(
   if (rows.length === 0 && message === "") return result([]);
 
   const styleBorder = (text: string): string => text && options.theme?.border
-    ? isolate(text, options.theme.border(text)) : text;
+    ? options.theme.border(text) : text;
   const vertical = styleBorder(glyphs?.vertical ?? "");
   const edge = " ".repeat(padding);
   const output: string[] = [];
@@ -106,7 +99,7 @@ export function renderTable<Row>(
         const styled = rowIndex < 0
           ? options.theme?.header?.(segment, columnId)
           : options.theme?.cell?.(segment, { row: options.rows[rowIndex]!, rowIndex, columnId });
-        return styled === undefined ? segment : isolate(segment, styled);
+        return styled ?? segment;
       }).join(vertical) + vertical);
     }
   };
@@ -128,7 +121,7 @@ export function renderTable<Row>(
       const text = ellipsize(line, interiorWidth);
       const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
       const styled = options.theme?.emptyText?.(segment);
-      output.push(vertical + (styled === undefined ? segment : isolate(segment, styled)) + vertical);
+      output.push(vertical + (styled ?? segment) + vertical);
     }
   }
   if (glyphs) rule("bottom", message !== "" || rows.length === 0);
@@ -136,12 +129,8 @@ export function renderTable<Row>(
   // Measuring fragments alone is therefore not enough to guarantee the host bound.
   return result(output.map(line => {
     if (visibleWidth(line) <= width) return line;
-    // Pi's ANSI slicer can mismeasure clusters crossing SGR boundaries.
-    // Fall back to a neutral literal line rather than repeatedly rescanning it.
-    let clipped = sliceByColumn(line, 0, width, true);
-    if (visibleWidth(clipped) > width) {
-      clipped = sliceByColumn(normalizeCellText(line), 0, width, true);
-    }
-    return clipped + (line.includes("\x1b[") ? reset : "");
+    // Clipping can discard decorators' closing codes. Keep this exceptional
+    // line literal rather than leaking attributes or resetting a parent background.
+    return sliceByColumn(normalizeCellText(line), 0, width, true);
   }));
 }

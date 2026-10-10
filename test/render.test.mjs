@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { Box, visibleWidth } from "@earendil-works/pi-tui";
 import { Table } from "../dist/index.js";
 
 const columns = [
@@ -311,30 +311,34 @@ test("border overhead is required and all narrow decorated states remain bounded
 
 // Interpret observable SGR state at each visible character, including padding.
 function sgrCells(line) {
-  let fg = null, bg = null;
+  let fg = null, bg = null, bold = false;
   const cells = [];
   for (const token of line.match(/\x1b\[[\d;]*m|[^\x1b]/gu) ?? []) {
     if (token.startsWith("\x1b")) {
       for (const code of token.slice(2, -1).split(";").map(Number)) {
-        if (code === 0) { fg = null; bg = null; }
+        if (code === 0) { fg = null; bg = null; bold = false; }
+        else if (code === 1) bold = true;
+        else if (code === 22) bold = false;
+        else if (code === 39) fg = null;
+        else if (code === 49) bg = null;
         else if (code >= 30 && code <= 37) fg = code;
         else if (code >= 40 && code <= 47) bg = code;
       }
     } else cells.push({ text: token, fg, bg });
   }
-  return { cells, fg, bg };
+  return { cells, fg, bg, bold };
 }
 
-test("empty-message decorators receive normalized physical lines and isolate spanning styles", () => {
+test("empty-message decorators receive normalized physical lines and close spanning styles", () => {
   const options = { columns: [auto("a", { width: 5 })], rows: [],
     border: "ascii", padding: 0, showHeader: false, emptyText: "\x1b[31mabcdef\x1b[0m\n\nx" };
   const plain = new Table(options).render(7);
   assert.deepEqual(new Table({ ...options, theme: { emptyText: t => t } }).render(7), plain);
   const seen = [];
   const table = new Table({ ...options, theme: {
-    emptyText: (...args) => { seen.push(args); return "\x1b[37;44m" + args[0]; },
+    emptyText: (...args) => { seen.push(args); return "\x1b[37;44m" + args[0] + "\x1b[39;49m"; },
     cell: () => { throw Error("empty message must not use cell context"); },
-    border: t => "\x1b[34m" + t,
+    border: t => "\x1b[34m" + t + "\x1b[39m",
   } });
   const lines = table.render(7);
   assert.deepEqual(seen, [["abcd…"], ["     "], ["x    "]]);
@@ -348,24 +352,24 @@ test("empty-message decorators receive normalized physical lines and isolate spa
     }
     assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null });
   }
-  table.setTheme({ emptyText: t => "\x1b[32m" + t });
+  table.setTheme({ emptyText: t => "\x1b[32m" + t + "\x1b[39m" });
   assert.equal(sgrCells(table.render(7)[1]).cells[1].fg, 32);
   const bare = new Table({ ...options, border: "none", theme: {
-    emptyText: t => "\x1b[37m" + t,
+    emptyText: t => "\x1b[37m" + t + "\x1b[39m",
   } }).render(5);
   assert.deepEqual(bare.map(l => sgrCells(l).cells.map(c => c.text).join("")), ["abcd…", "", "x"]);
   assert.ok(bare.every(l => sgrCells(l + "!").cells.at(-1).fg === null));
 });
 
-test("theme contexts cover padded multiline fillers and isolate cells, headers and borders", () => {
+test("theme contexts cover padded multiline fillers and decorate cells, headers and borders", () => {
   const rows = [{ a: "\x1b[35mx\x1b[0m\ny", b: "z\x00" }, { a: "q", b: "r" }];
   const seen = [], headers = [];
   const options = { columns: [auto("a", { header: "A\nB", width: 2 }), auto("b", { width: 2 })], rows, border: "ascii" };
   const plain = new Table(options).render(11);
   assert.deepEqual(new Table({ ...options, theme: { cell: t => t, header: t => t, border: t => t } }).render(11), plain);
   const table = new Table({ ...options, theme: {
-    header: (text, id) => { headers.push([text, id]); return "\x1b[33m" + text; },
-    cell: (text, context) => { seen.push([text, context]); return context.columnId === "a" ? "\x1b[31;44m" + text : text; },
+    header: (text, id) => { headers.push([text, id]); return "\x1b[33m" + text + "\x1b[39m"; },
+    cell: (text, context) => { seen.push([text, context]); return context.columnId === "a" ? "\x1b[31;44m" + text + "\x1b[39;49m" : text; },
   } });
   const lines = table.render(11);
   assert.deepEqual(lines.map(l => sgrCells(l).cells.map(c => c.text).join("")), plain);
@@ -384,7 +388,7 @@ test("theme contexts cover padded multiline fillers and isolate cells, headers a
   const body = sgrCells(lines[4]).cells;
   assert.ok(body.slice(1, 5).every(c => c.fg === 31 && c.bg === 44));
   assert.ok(body.slice(5).every(c => c.fg === null && c.bg === null));
-  table.setTheme({ border: t => "\x1b[32;45m" + t });
+  table.setTheme({ border: t => "\x1b[32;45m" + t + "\x1b[39;49m" });
   for (const line of table.render(11)) {
     const state = sgrCells(line + "!");
     assert.equal(state.cells.at(-1).bg, null);
@@ -395,7 +399,7 @@ test("theme contexts cover padded multiline fillers and isolate cells, headers a
 test("current theme callbacks rebuild on invalidation; empty text and clipped lines stay neutral", () => {
   let color = 31;
   const options = { columns: [auto("a", { width: 1 }), auto("b", { width: 1 })], rows: [{ a: "x", b: "y" }], padding: 0, showHeader: false };
-  const table = new Table({ ...options, theme: { cell: t => `\x1b[${color};44m${t}` } });
+  const table = new Table({ ...options, theme: { cell: t => `\x1b[${color};44m${t}\x1b[39;49m` } });
   for (const next of [31, 32]) {
     color = next; table.invalidate();
     const line = table.render(2)[0];
@@ -409,7 +413,7 @@ test("current theme callbacks rebuild on invalidation; empty text and clipped li
   assert.ok(clipped.includes("x"));
   assert.equal(sgrCells(clipped + "!").cells.at(-1).bg, null);
   const empty = new Table({ ...options, rows: [], border: "ascii", emptyText: "\x1b]52;c;xxx\x07OK", theme: {
-    cell: () => { throw Error("empty message has no row"); }, border: t => "\x1b[34;44m" + t,
+    cell: () => { throw Error("empty message has no row"); }, border: t => "\x1b[34;44m" + t + "\x1b[39;49m",
   } }).render(5);
   assert.ok(empty.every(l => !l.includes("]52")));
   const message = sgrCells(empty[1]).cells;
@@ -436,4 +440,37 @@ test("responsive Unicode layout is deterministic after resize and invalidation",
   }
   assert.equal(rows[0].name, "東京 e\u0301 👩‍💻");
   assert.equal(rows[1].name, "\x1b]52;c;xxx\x07long-token\nend");
+});
+
+test("real Box preserves its background through decorators and overflow clipping", () => {
+  const columns = [auto("a", { header: "A", width: 1 }), auto("b", { header: "B", width: 1 })];
+  const theme = {
+    header: t => `\x1b[1m${t}\x1b[22m`,
+    cell: t => `\x1b[31m${t}\x1b[39m`,
+    border: t => `\x1b[34m${t}\x1b[39m`,
+    emptyText: t => `\x1b[32m${t}\x1b[39m`,
+  };
+  for (const rows of [[{ a: "x", b: "y" }], []]) {
+    const table = new Table({ columns, rows, theme, border: "ascii", padding: 0 });
+    const box = new Box(1, 0, t => `\x1b[44m${t}\x1b[49m`);
+    box.addChild(table);
+    for (const line of box.render(12)) {
+      const state = sgrCells(line);
+      assert.ok(state.cells.every(c => c.bg === 44));
+      assert.equal(state.fg, null);
+      assert.equal(state.bold, false);
+    }
+    assert.ok(box.render(12)[1].includes("\x1b[1m"));
+  }
+  const table = new Table({ columns, rows: [{ a: "x", b: "\u0301\u093e" }],
+    theme, padding: 0, showHeader: false });
+  const box = new Box(1, 0, t => `\x1b[44m${t}\x1b[49m`);
+  box.addChild(table);
+  const line = box.render(4)[0];
+  assert.ok(visibleWidth(line) <= 4);
+  assert.ok(line.includes("x"));
+  assert.ok(!line.includes("\x1b[31m"));
+  const state = sgrCells(line);
+  assert.ok(state.cells.every(c => c.bg === 44 && c.fg === null));
+  assert.equal(state.bold, false);
 });

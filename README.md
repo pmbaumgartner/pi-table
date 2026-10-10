@@ -69,8 +69,8 @@ Output is content-sized by default. Natural widths use the longest normalized in
 As a final safety bound, assembled lines are clipped at grapheme boundaries if
 joining unusual combining clusters to padding or neighboring cells increases
 their visible width beyond the supplied render width.
-If ANSI boundaries also prevent safe slicing, that exceptional line is rendered
-without styling and clipped once more; normal styled rows retain their colors.
+These exceptional lines are rendered without styling so clipping cannot discard
+a decorator’s closing codes; normal styled rows retain their colors.
 
 For zero-row tables, the longest normalized `emptyText` line also contributes
 to natural spanning width, even with hidden headers. After header sizing, any
@@ -108,11 +108,14 @@ zero-width/no-columns and impossible-width behavior takes precedence.
 side-effect-free SGR decorators.
 They must preserve visible text and width and must not emit terminal actions.
 Layout and sanitization happen first; header/body callbacks receive the full
-aligned, padded physical segment, including multiline filler blanks. Changed
-segments start/end with neutral SGR so unclosed styles cannot bleed into neighbors.
+aligned, padded physical segment, including multiline filler blanks. Decorators
+must close their own attributes (for example, Pi helpers use `39m`
+for foreground and `22m` for bold). The table adds no full SGR resets, preserving
+backgrounds inherited from a parent `Box`; avoid `0m` in decorators when inheriting
+parent styling.
 Identity callbacks retain plain output. `emptyText` receives each normalized,
 ellipsized physical message line, including explicit blanks and bordered interior
-filler (but no border glyphs). It has no row context and uses the same SGR isolation;
+filler (but no border glyphs). It has no row context and uses the same decorator contract;
 without it messages remain unstyled. For muted Pi text, use
 `emptyText: text => ctx.ui.theme.fg("muted", text)`.
 Suppressed messages do not invoke it. `setTheme` replaces callbacks.

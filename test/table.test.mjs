@@ -31,9 +31,9 @@ test("setters and explicit invalidation refresh external dependencies, even with
   let suffix = "";
   let color = 31;
   const columns = [{ id: "text", header: "", value: row => row.text + suffix }];
-  const theme = { cell: text => `\x1b[${color}m${text}` };
+  const theme = { cell: text => `\x1b[${color}m${text}\x1b[39m` };
   const table = new Table({ columns, rows, theme, padding: 0, showHeader: false });
-  const styled = text => [`\x1b[0m\x1b[${color}m${text}\x1b[0m`];
+  const styled = text => [`\x1b[${color}m${text}\x1b[39m`];
   assert.deepEqual(table.render(10), styled("a"));
   rows[0].text = "b";
   table.setRows(rows);
@@ -61,16 +61,16 @@ test("replacing rows, columns and theme rebuilds output without mutating caller 
   const nextColumns = Object.freeze([
     Object.freeze({ id: "other", header: "", value: row => row.other }),
   ]);
-  const theme = Object.freeze({ cell: text => `\x1b[31m${text}` });
-  const nextTheme = Object.freeze({ cell: text => `\x1b[32m${text}` });
+  const theme = Object.freeze({ cell: text => `\x1b[31m${text}\x1b[39m` });
+  const nextTheme = Object.freeze({ cell: text => `\x1b[32m${text}\x1b[39m` });
   const table = new Table({ columns, rows, theme, padding: 0, showHeader: false });
-  assert.deepEqual(table.render(10), ["\x1b[0m\x1b[31mold\x1b[0m"]);
+  assert.deepEqual(table.render(10), ["\x1b[31mold\x1b[39m"]);
   table.setRows(nextRows);
-  assert.deepEqual(table.render(10), ["\x1b[0m\x1b[31mnext\x1b[0m"]);
+  assert.deepEqual(table.render(10), ["\x1b[31mnext\x1b[39m"]);
   table.setColumns(nextColumns);
-  assert.deepEqual(table.render(10), ["\x1b[0m\x1b[31mfresh\x1b[0m"]);
+  assert.deepEqual(table.render(10), ["\x1b[31mfresh\x1b[39m"]);
   table.setTheme(nextTheme);
-  assert.deepEqual(table.render(10), ["\x1b[0m\x1b[32mfresh\x1b[0m"]);
+  assert.deepEqual(table.render(10), ["\x1b[32mfresh\x1b[39m"]);
   assert.deepEqual(rows, [{ text: "old", other: "new" }]);
   assert.deepEqual(nextRows, [{ text: "next", other: "fresh" }]);
 });
@@ -126,7 +126,7 @@ test("setOptions refreshes reused references without mutating caller-owned data"
   const columns = Object.freeze([Object.freeze({
     id: "x", header: "H", value: () => { calls++; return text; },
   })]);
-  const theme = Object.freeze({ cell: segment => `\x1b[31m${segment}` });
+  const theme = Object.freeze({ cell: segment => `\x1b[31m${segment}\x1b[39m` });
   const options = Object.freeze({ rows, columns, theme, padding: 0, showHeader: false });
   const table = new Table(options);
   assert.equal(table.measure(2).height, 1);
@@ -134,7 +134,7 @@ test("setOptions refreshes reused references without mutating caller-owned data"
   table.setOptions(options);
   assert.equal(calls, 1); // Replacement does not render eagerly.
   assert.equal(table.measure(2).height, 2);
-  assert.deepEqual(table.render(2), ["\x1b[0m\x1b[31mab\x1b[0m", "\x1b[0m\x1b[31mcd\x1b[0m"]);
+  assert.deepEqual(table.render(2), ["\x1b[31mab\x1b[39m", "\x1b[31mcd\x1b[39m"]);
   assert.equal(calls, 2);
 });
 
@@ -162,7 +162,7 @@ test("setOptions omission resets defaults and removes theme, with a shallow opti
   const columns = [{ id: "x", header: "H", value: row => row }];
   const table = new Table({ columns, rows: ["a", "b"], border: "ascii", padding: 0,
     showHeader: false, showRowSeparators: true, expand: true, emptyText: "custom",
-    theme: { cell: text => { styles++; return `\x1b[31m${text}`; } } });
+    theme: { cell: text => { styles++; return `\x1b[31m${text}\x1b[39m`; } } });
   table.render(12);
   assert.equal(styles, 2);
   const replacement = { columns, rows: ["a", "b"] };
