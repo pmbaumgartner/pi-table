@@ -9,10 +9,17 @@ export function taskTheme(theme: () => Theme): TableTheme<Task> {
   return {
     header: text => theme().style(text, { fg: "accent", bold: true }),
     border: text => theme().fg("border", text),
-    cell: (text, { row }) => theme().style(text, {
-      fg: row.status === "Queued" ? "muted" : "success",
-      bg: row.status === "Queued" ? "toolPendingBg" : "toolSuccessBg",
-    }),
+    cell: (text, { row, columnId }) => {
+      // Domain-specific emphasis belongs to the consumer, not the table.
+      if (columnId !== "status") return text;
+      const active = theme();
+      switch (row.status) {
+        case "Queued": return active.fg("muted", text);
+        case "Running": return active.style(text, { fg: "accent", bold: true });
+        case "Done": return active.fg("success", text);
+        default: return text;
+      }
+    },
   };
 }
 

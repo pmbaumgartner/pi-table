@@ -35,13 +35,15 @@ export interface CellContext<Row> {
 /**
  * Trusted synchronous, side-effect-free SGR decorators; preserve visible text/width.
  * No cursor actions, OSC or other terminal commands. Called after layout on full
- * aligned/padded segments, including multiline fillers. Empty messages are unstyled
- * (no row context); their borders are decorated. Styled segments are SGR-isolated.
+ * aligned/padded segments, including multiline fillers. Empty messages have no row
+ * context. Styled segments are SGR-isolated.
  */
 export interface TableTheme<Row> {
   header?: (text: string, columnId: string) => string;
   border?: (text: string) => string;
   cell?: (text: string, context: CellContext<Row>) => string;
+  /** Each ellipsized message line, including interior filler for bordered tables. */
+  emptyText?: (text: string) => string;
 }
 
 export interface TableOptions<Row> {

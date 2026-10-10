@@ -72,12 +72,16 @@ function distribute(widths: number[], caps: number[], weights: bigint[], budget:
 }
 
 /** Caller supplies measured natural widths and a feasible budget after all overhead. */
-export function allocateWidths<Row>(columns: readonly TableColumn<Row>[], natural: number[], budget: number, expand: boolean): number[] {
+export function allocateWidths<Row>(columns: readonly TableColumn<Row>[], natural: number[], budget: number, expand: boolean, spanningContentWidth = 0): number[] {
   const widths = columns.map(c => c.width ?? c.minWidth ?? 1);
   const caps = columns.map(c => c.width ?? c.maxWidth ?? Number.MAX_SAFE_INTEGER);
   const targets = columns.map((_, i) => Math.max(widths[i]!, Math.min(caps[i]!, natural[i]!)));
   const remaining = () => budget - widths.reduce((sum, w) => sum + w, 0);
   distribute(widths, targets, targets.map((target, i) => BigInt(target - widths[i]!)), remaining());
+  // Spanning content has no column affinity. Grow weights apply only to expansion.
+  const spanDeficit = spanningContentWidth - widths.reduce((sum, w) => sum + w, 0);
+  distribute(widths, caps, columns.map(c => c.width === undefined ? 1n : 0n),
+    Math.min(remaining(), Math.max(0, spanDeficit)));
   if (expand) distribute(widths, caps, columns.map(c => c.width === undefined ? weight(c.grow ?? 1) : 0n), remaining());
   return widths;
 }

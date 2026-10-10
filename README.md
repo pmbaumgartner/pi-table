@@ -62,6 +62,16 @@ their visible width beyond the supplied render width.
 If ANSI boundaries also prevent safe slicing, that exceptional line is rendered
 without styling and clipped once more; normal styled rows retain their colors.
 
+For zero-row tables, the longest normalized `emptyText` line also contributes
+to natural spanning width, even with hidden headers. After header sizing, any
+remaining message deficit is shared equally across automatic columns, ignoring
+`grow`, redistributing at `maxWidth` caps, and resolving remainder ties in column
+order. Fixed widths remain authoritative. All column padding and internal border
+junction space count toward the message span; outer borders do not. Growth stops
+at the message width, caps, or render-width budget, whichever comes first.
+`expand` then applies its usual surplus policy. Suppressed messages contribute
+no width; genuinely constrained messages still ellipsize.
+
 ### Borders and separators
 
 `border` defaults to `"none"` (the original unframed output). `"simple"` uses
@@ -83,15 +93,64 @@ zero-width/no-columns and impossible-width behavior takes precedence.
 
 ### Theme callbacks
 
-`theme.header(text, columnId)`, `theme.cell(text, { row, rowIndex, columnId })`
-and `theme.border(text)` are trusted synchronous, side-effect-free SGR decorators.
+`theme.header(text, columnId)`, `theme.cell(text, { row, rowIndex, columnId })`,
+`theme.emptyText(text)` and `theme.border(text)` are trusted synchronous,
+side-effect-free SGR decorators.
 They must preserve visible text and width and must not emit terminal actions.
 Layout and sanitization happen first; header/body callbacks receive the full
 aligned, padded physical segment, including multiline filler blanks. Changed
 segments start/end with neutral SGR so unclosed styles cannot bleed into neighbors.
-Identity callbacks retain plain output. Empty messages have no row context and
-remain unstyled, while their borders are styled. `setTheme` replaces callbacks.
+Identity callbacks retain plain output. `emptyText` receives each normalized,
+ellipsized physical message line, including explicit blanks and bordered interior
+filler (but no border glyphs). It has no row context and uses the same SGR isolation;
+without it messages remain unstyled. For muted Pi text, use
+`emptyText: text => ctx.ui.theme.fg("muted", text)`.
+Suppressed messages do not invoke it. `setTheme` replaces callbacks.
 Accessors and theme callbacks must be pure and synchronous.
+
+### Live Pi-theme recipe
+
+Row-value coloring is consumer-defined: `cell` receives the original row and
+column ID; the core has no task/status vocabulary or coding-agent dependency.
+Keep domain values literal and choose semantic colors at render time:
+
+```ts
+import { Table, type TableTheme } from "@local/pi-table";
+import type { Theme } from "@earendil-works/pi-coding-agent";
+
+type Task = { name: string; status: string; seconds: number };
+function taskTheme(current: () => Theme): TableTheme<Task> {
+  return {
+    header: text => current().style(text, { fg: "accent", bold: true }),
+    cell: (text, { row, columnId }) => {
+      if (columnId !== "status") return text; // Names and numbers stay neutral.
+      switch (row.status) {
+        case "Queued": return current().fg("muted", text);
+        case "Running": return current().style(text, { fg: "accent", bold: true });
+        case "Done": return current().fg("success", text);
+        default: return text;
+      }
+    },
+    emptyText: text => current().fg("muted", text),
+  };
+}
+// In a host callback, using your own columns and rows:
+const table = new Table({ columns, rows, theme: taskTheme(() => ctx.ui.theme) });
+```
+
+The labels remain readable without color. Adapt the row predicate and column ID
+to any domain value, not only statuses. Return `text` unchanged for ordinary
+fields; decorate the full supplied segment, including padding and multiline
+fillers, rather than replacing it with a newly formatted row value.
+
+Capture a live accessor such as `() => ctx.ui.theme`, not a theme object or
+pre-colored strings. Keep the callbacks installed: `setRows` already invalidates
+for data updates, so per-tick `setTheme` is unnecessary. Forward the host wrapper's
+`invalidate()` to the table (or containing `Container`) so theme replacement
+clears cached ANSI; request a host redraw when you initiate external changes.
+Both examples use this pattern. See `examples/task-table.ts` for the shared
+status styling and the [theme validation report](docs/status-theme-validation.md)
+for automated versus actual runtime evidence.
 
 ### Cache and updates
 
@@ -117,7 +176,8 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 
 - `/table-demo` shows simulated Build/Tests work, updating once per second and
   restarting every 12 seconds. Its wrapper embeds the table in a Pi `Container`.
-  Row/theme setters are batched before one injected `tui.requestRender()`.
+  Row updates invalidate the table before one injected `tui.requestRender()`;
+  existing theme callbacks read the current host theme.
 - `/table-demo clear` stops the timer and removes the widget. Re-running the
   command replaces the previous widget; disposal and session shutdown also stop it.
 - `/table-screen` inspects 24 simulated tasks, six per page. Use the displayed
@@ -132,7 +192,7 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 Both commands require `ctx.mode === "tui"`; `hasUI` alone would also allow RPC.
 The three content widths are 20, 12 and 8, totaling **46 terminal columns**
 with default padding. Narrower widths show the bounded notice, not responsive
-column sizing. The fixture resolves semantic header/status/background colors from the current
+column sizing. The fixture resolves semantic header/status colors from the current
 `ctx.ui.theme` on every uncached render, rather than retaining a replaced theme object.
 After external theme changes, invalidate the table and request a host redraw. Titles, key hints, lifecycle and redraws belong to the
 consumer. Widget timers are stopped idempotently on removal, replacement, disposal,

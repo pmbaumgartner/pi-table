@@ -57,10 +57,14 @@ export function renderTable<Row>(
   for (const row of options.rows) rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
   const paddingOverhead = Number(requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0));
   const contentBudget = width - paddingOverhead - decoration;
-  const widths = allocateWidths(options.columns, natural, contentBudget, options.expand ?? false);
+  const message = options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
+  const messageLines = message === "" ? [] : message.split("\n");
+  const messageWidth = messageLines.reduce((maximum, line) => Math.max(maximum, visibleWidth(line)), 0);
+  const spanOverhead = paddingOverhead + (glyphs ? options.columns.length - 1 : 0);
+  const widths = allocateWidths(options.columns, natural, contentBudget, options.expand ?? false,
+    Math.max(0, messageWidth - spanOverhead));
   const interiorWidth = widths.reduce((sum, value) => sum + value + 2 * padding, 0)
     + (glyphs ? widths.length - 1 : 0);
-  const message = options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
   if (rows.length === 0 && message === "") return [];
 
   const styleBorder = (text: string): string => text && options.theme?.border
@@ -106,9 +110,11 @@ export function renderTable<Row>(
   }
   if (message !== "") {
     if (rows.length > 0 && glyphs) rule("middle", false, true);
-    for (const line of message.split("\n")) {
+    for (const line of messageLines) {
       const text = ellipsize(line, interiorWidth);
-      output.push(glyphs ? vertical + text + " ".repeat(interiorWidth - visibleWidth(text)) + vertical : text);
+      const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
+      const styled = options.theme?.emptyText?.(segment);
+      output.push(vertical + (styled === undefined ? segment : isolate(segment, styled)) + vertical);
     }
   }
   if (glyphs) rule("bottom", message !== "" || rows.length === 0);

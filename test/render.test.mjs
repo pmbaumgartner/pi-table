@@ -205,6 +205,45 @@ test("empty messages follow headers and use allocated table width", () => {
   assert.deepEqual(new Table(options).render(0), []);
 });
 
+test("automatic empty tables size normalized spanning messages even without headers", () => {
+  const options = { columns: [auto("name", { header: "Name" })], rows: [], padding: 0 };
+  assert.deepEqual(new Table({ ...options, showHeader: false }).render(80), ["No rows"]);
+  assert.deepEqual(new Table(options).render(80), ["Name   ", "No rows"]);
+  assert.deepEqual(new Table({ ...options, showHeader: false }).render(4), ["No …"]);
+  const normalized = new Table({ ...options, showHeader: false,
+    emptyText: "\x1b[31m東京\x1b[0m\r\n\rX\tY\x00\n" });
+  assert.deepEqual(normalized.render(80), ["東京", "", "X    Y", ""]);
+  assert.deepEqual(new Table({ ...options, emptyText: "\x1b[31m\x00" }).render(80), ["Name"]);
+});
+
+test("spanning deficits share automatic capacity with caps, fixed widths and overhead", () => {
+  const options = {
+    columns: [auto("a", { width: 2 }), auto("b", { maxWidth: 2, grow: 0 }), auto("c", { grow: 0 })],
+    rows: [], border: "ascii", emptyText: "abcdefghijklmnop",
+  };
+  assert.deepEqual(new Table(options).render(80), [
+    "+----+----+------+",
+    "| a  | b  | c    |",
+    "+----+----+------+",
+    "|abcdefghijklmnop|",
+    "+----------------+",
+  ]);
+  const constrained = new Table(options).render(16);
+  assert.deepEqual(constrained, [
+    "+----+----+----+", "| a  | b  | c  |", "+----+----+----+",
+    "|abcdefghijklm…|", "+--------------+",
+  ]);
+  assert.ok(constrained.every(line => visibleWidth(line) <= 16));
+  const capped = new Table({ ...options,
+    columns: [options.columns[0], options.columns[1], auto("c", { maxWidth: 3 })],
+  }).render(80);
+  assert.equal(capped[1], "| a  | b  | c   |");
+  assert.equal(capped[3], "|abcdefghijklmn…|");
+  // Equal shares leave the odd column to the first automatic column.
+  assert.deepEqual(new Table({ columns: [auto("a"), auto("b")], rows: [],
+    padding: 0, emptyText: "12345" }).render(80), ["a  b ", "12345"]);
+});
+
 test("border presets frame centered padded columns and separate logical rows", () => {
   const options = {
     columns: [
@@ -285,6 +324,38 @@ function sgrCells(line) {
   }
   return { cells, fg, bg };
 }
+
+test("empty-message decorators receive normalized physical lines and isolate spanning styles", () => {
+  const options = { columns: [auto("a", { width: 5 })], rows: [],
+    border: "ascii", padding: 0, showHeader: false, emptyText: "\x1b[31mabcdef\x1b[0m\n\nx" };
+  const plain = new Table(options).render(7);
+  assert.deepEqual(new Table({ ...options, theme: { emptyText: t => t } }).render(7), plain);
+  const seen = [];
+  const table = new Table({ ...options, theme: {
+    emptyText: (...args) => { seen.push(args); return "\x1b[37;44m" + args[0]; },
+    cell: () => { throw Error("empty message must not use cell context"); },
+    border: t => "\x1b[34m" + t,
+  } });
+  const lines = table.render(7);
+  assert.deepEqual(seen, [["abcd…"], ["     "], ["x    "]]);
+  assert.deepEqual(lines.map(l => sgrCells(l).cells.map(c => c.text).join("")), plain);
+  for (const line of lines.slice(1, -1)) {
+    const state = sgrCells(line + "!");
+    assert.ok(state.cells.slice(1, 6).every(c => c.fg === 37 && c.bg === 44));
+    for (const c of state.cells.filter(c => c.text === "|")) {
+      assert.equal(c.fg, 34);
+      assert.equal(c.bg, null);
+    }
+    assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null });
+  }
+  table.setTheme({ emptyText: t => "\x1b[32m" + t });
+  assert.equal(sgrCells(table.render(7)[1]).cells[1].fg, 32);
+  const bare = new Table({ ...options, border: "none", theme: {
+    emptyText: t => "\x1b[37m" + t,
+  } }).render(5);
+  assert.deepEqual(bare.map(l => sgrCells(l).cells.map(c => c.text).join("")), ["abcd…", "", "x"]);
+  assert.ok(bare.every(l => sgrCells(l + "!").cells.at(-1).fg === null));
+});
 
 test("theme contexts cover padded multiline fillers and isolate cells, headers and borders", () => {
   const rows = [{ a: "\x1b[35mx\x1b[0m\ny", b: "z\x00" }, { a: "q", b: "r" }];

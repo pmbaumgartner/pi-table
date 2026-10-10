@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Container } from "@earendil-works/pi-tui";
-import { createTaskTable, liveTasks, taskTheme } from "./task-table.js";
+import { createTaskTable, liveTasks } from "./task-table.js";
 
 /**
  * Build the library first: npm run build.
@@ -32,9 +32,8 @@ export default function widgetExample(pi: ExtensionAPI): void {
         panel.addChild(table);
         let tick = 0;
         const timer = setInterval(() => {
-          // Setters invalidate but do not redraw: batch, then request once.
+          // setRows invalidates; existing decorators read the active theme.
           table.setRows(liveTasks(++tick));
-          table.setTheme(taskTheme(() => ctx.ui.theme));
           tui.requestRender();
         }, 1000);
         let disposed = false;

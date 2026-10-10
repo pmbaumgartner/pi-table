@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { Table } from "../dist/index.js";
 
 const jiti = createJiti(import.meta.url);
 const { default: widgetExample } = await jiti.import("../examples/widget.ts");
 const { default: screenExample } = await jiti.import("../examples/custom-screen.ts");
+const { taskTheme } = await jiti.import("../examples/task-table.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
 
@@ -18,6 +20,67 @@ function registration(extension) {
   });
   return { commands, events };
 }
+
+test("live row-value styling emphasizes only statuses and isolates multiline segments", () => {
+  const calls = [];
+  const makeTheme = offset => ({
+    fg: (role, value) => {
+      calls.push([role, value, false]);
+      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[role] + offset}m${value}`;
+    },
+    style: (value, { fg, bold }) => {
+      calls.push([fg, value, bold]);
+      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[fg] + offset};1m${value}`;
+    },
+  });
+  let active = makeTheme(0);
+  const table = new Table({
+    columns: [
+      { id: "name", header: "", width: 4, value: r => r.name },
+      { id: "status", header: "", width: 8, value: r => r.status },
+      { id: "time", header: "", width: 3, value: r => `${r.seconds}s` },
+    ],
+    rows: [
+      { name: "x\ny", status: "Queued", seconds: 0 },
+      { name: "z", status: "Running", seconds: 1 },
+      { name: "w", status: "Done", seconds: 4 },
+    ],
+    theme: taskTheme(() => active), showHeader: false, padding: 0,
+  });
+  const first = table.render(15);
+  assert.deepEqual(first.map(stripTerminalSequences), [
+    "x   Queued  0s ", "y              ", "z   Running 1s ", "w   Done    4s ",
+  ]);
+  assert.deepEqual(calls, [
+    ["muted", "Queued  ", false], ["muted", "        ", false],
+    ["accent", "Running ", true], ["success", "Done    ", false],
+  ]);
+  // Interpret the intentionally unclosed test styles at each visible character.
+  const states = line => {
+    let fg = null, bold = false;
+    const result = [];
+    for (const token of (line + "!").match(/\x1b\[[\d;]*m|[^\x1b]/gu)) {
+      if (token.startsWith("\x1b")) {
+        for (const code of token.slice(2, -1).split(";").map(Number)) {
+          if (code === 0) { fg = null; bold = false; }
+          else if (code === 1) bold = true;
+          else if (code >= 30 && code <= 37) fg = code;
+        }
+      } else result.push({ fg, bold });
+    }
+    return result;
+  };
+  for (const [index, line] of first.entries()) {
+    const cells = states(line);
+    assert.ok(cells.slice(0, 4).concat(cells.slice(12)).every(c => c.fg === null && !c.bold));
+    assert.ok(cells.slice(4, 12).every(c => c.fg === [31, 31, 32, 33][index] && c.bold === (index === 2)));
+  }
+  active = makeTheme(3);
+  table.invalidate(); // No callback replacement: the same accessor sees the new theme.
+  const next = table.render(15);
+  assert.deepEqual(next.map(stripTerminalSequences), first.map(stripTerminalSequences));
+  assert.ok(states(next[2]).slice(4, 12).every(c => c.fg === 35 && c.bold));
+});
 
 test("live widget batches redraws and stops on replacement, clear, disposal and shutdown", async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
