@@ -7,5 +7,7 @@ export type {
   CellValue,
   TableColumn,
   TableOptions,
+  TableMeasurement,
+  TableRowRange,
   TableTheme,
 } from "./types.js";

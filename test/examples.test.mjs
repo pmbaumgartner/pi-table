@@ -8,6 +8,7 @@ const jiti = createJiti(import.meta.url);
 const { default: widgetExample } = await jiti.import("../examples/widget.ts");
 const { default: screenExample } = await jiti.import("../examples/custom-screen.ts");
 const { taskTheme, createTaskTable, taskTableView } = await jiti.import("../examples/task-table.ts");
+const { fitTablePages } = await jiti.import("../examples/height-paging.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
 
@@ -182,7 +183,25 @@ test("live widget batches redraws and stops on replacement, clear, disposal and 
   assert.equal(renders, 2);
 });
 
-test("inspection owns bounded paging, sorting, completion and fresh reopening", async () => {
+test("height paging fits complete multiline rows and frame, isolating oversized rows", () => {
+  const rows = ["a\nb", "c", "too\ntall\nfor\nthis\npage", "d"];
+  const table = new Table({
+    columns: [{ id: "name", header: "H\nH", width: 4, value: row => row }],
+    rows, border: "rounded", showRowSeparators: true, padding: 0,
+  });
+  const pages = fitTablePages(table, rows, 6, 9);
+  assert.deepEqual(pages, [
+    { start: 0, end: 2, fits: true },
+    { start: 2, end: 3, fits: false },
+    { start: 3, end: 4, fits: true },
+  ]);
+  for (const page of pages.filter(page => page.fits)) {
+    table.setRows(rows.slice(page.start, page.end));
+    assert.ok(table.render(6).length <= 9);
+  }
+});
+
+test("inspection fits host height, pages, sorts, closes and reopens", async () => {
   const { commands } = registration(screenExample);
   let component;
   let complete;
@@ -193,39 +212,55 @@ test("inspection owns bounded paging, sorting, completion and fresh reopening", 
     getKeys: action => [action],
     matches: (data, action) => data === action,
   };
+  const terminal = { rows: 10 };
   const ui = {
     theme: plainTheme,
-    custom: factory => new Promise(resolve => {
+    custom: (factory, options) => new Promise(resolve => {
+      assert.equal(options.overlay, true);
       complete = () => { completions++; component.dispose(); resolve(); };
-      component = factory({ requestRender: () => renders++ }, plainTheme, bindings, complete);
+      component = factory({ terminal, requestRender: () => renders++ }, plainTheme, bindings, complete);
     }),
     notify: () => notifications++,
   };
   const ctx = { mode: "tui", ui };
   const open = commands.get("table-screen");
   const pending = open("", ctx);
-  assert.match(text(component), /page 1\/4/);
+  assert.match(text(component), /page 1\/5/);
   assert.match(text(component), /Task 01/);
   assert.doesNotMatch(text(component), /Task 07/);
   component.handleInput("n");
-  assert.match(text(component), /page 2\/4/);
+  assert.match(text(component), /page 2\/5/);
+  assert.match(text(component), /Multiline task detail/);
   component.handleInput("p");
-  assert.match(text(component), /page 1\/4/);
+  assert.match(text(component), /page 1\/5/);
   component.handleInput("tui.select.pageDown");
-  assert.match(text(component), /page 2\/4/);
+  assert.match(text(component), /page 2\/5/);
   assert.match(text(component), /Task 07/);
-  for (let i = 0; i < 10; i++) component.handleInput("tui.select.pageDown");
-  assert.match(text(component), /page 4\/4/);
+  for (let i = 0; i < 30; i++) { component.handleInput("tui.select.pageDown"); text(component); }
+  assert.match(text(component), /page 5\/5/);
   component.handleInput("s");
-  assert.match(text(component), /page 1\/4.*time descending/);
+  assert.match(text(component), /page 1\/\d+.*time descending/);
   assert.ok(text(component).indexOf("Task 23") < text(component).indexOf("Task 05"));
   component.handleInput("s");
   for (let i = 0; i < 5; i++) component.handleInput("tui.select.pageUp");
-  assert.match(text(component), /page 1\/4.*task order/);
+  assert.match(text(component), /page 1\/5.*task order/);
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
   assert.ok(component.render(80).some(line => line.includes("\x1b[32m")));
-  checkResponsive(component, /Task 01/);
+  for (const [width, height] of [[80, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
+    terminal.rows = height;
+    const lines = component.render(width);
+    assert.ok(lines.length <= height);
+    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    assert.match(lines.map(stripTerminalSequences).join("\n"), /q: close/);
+    if (width >= 20 && height >= 12) assert.match(lines.join("\n"), /Task 01/);
+  }
+  assert.match(text(component), /Task 01/);
+  terminal.rows = 1;
+  assert.deepEqual(component.render(1), ["q"]);
+  terminal.rows = undefined;
+  assert.match(text(component), /host height unavailable/);
+  terminal.rows = 10;
   component.render(40);
   ui.theme = { style: value => `\x1b[35m${value}`, fg: (_color, value) => value };
   component.invalidate();
@@ -240,8 +275,8 @@ test("inspection owns bounded paging, sorting, completion and fresh reopening", 
   component.handleInput("tui.select.pageDown");
   assert.equal(renders, renderCount, "closed screen ignores late input");
   const reopened = open("", ctx);
-  assert.match(text(component), /page 1\/4.*task order/);
-  component.handleInput("tui.select.cancel");
+  assert.match(text(component), /page 1\/5.*task order/);
+  component.handleInput("q");
   await reopened;
   assert.equal(completions, 2);
   await open("", { mode: "rpc", ui });

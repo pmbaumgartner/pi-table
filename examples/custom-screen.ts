@@ -1,68 +1,88 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Container, matchesKey, Text } from "@earendil-works/pi-tui";
-import { createTaskTable, taskTableView } from "./task-table.js";
+import { matchesKey, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { createTaskTable, taskColumns } from "./task-table.js";
 import type { Task } from "./task-table.js";
+import { fitTablePages } from "./height-paging.js";
 
 /** Build first, then load with pi --extension ./examples/custom-screen.ts. */
 export default function customScreenExample(pi: ExtensionAPI): void {
   pi.registerCommand("table-screen", {
-    description: "Inspect 24 tasks with host-owned paging and sorting",
+    description: "Inspect 24 tasks with height-budgeted paging and sorting",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return;
 
       await ctx.ui.custom<void>((tui, _theme, keybindings, done) => {
         const rows: Task[] = Array.from({ length: 24 }, (_, index) => ({
-          name: `Task ${String(index + 1).padStart(2, "0")}`,
+          name: `Task ${String(index + 1).padStart(2, "0")}${index === 6 ? "\nMultiline task detail" : ""}`,
           status: index % 3 === 0 ? "Running" : index % 3 === 1 ? "Queued" : "Done",
           seconds: (index * 7) % 31,
         }));
-        const pageSize = 6;
-        const pageCount = Math.ceil(rows.length / pageSize);
         let page = 0;
+        let pageCount = 1;
         let byTime = false;
         let closed = false;
         const table = createTaskTable(() => ctx.ui.theme);
-        const panel = new Container();
-        const caption = new Text("", 0, 0);
-        panel.addChild(caption);
-        panel.addChild(taskTableView(table));
         const closeKeys = keybindings.getKeys("tui.select.cancel").join(" / ");
-        const previousKeys = keybindings.getKeys("tui.select.pageUp").join(" / ");
-        const nextKeys = keybindings.getKeys("tui.select.pageDown").join(" / ");
-        panel.addChild(new Text(`${previousKeys} / p: previous · ${nextKeys} / n: next · s: sort · ${closeKeys}: close`, 0, 0));
-        const update = () => {
-          // Sorting and slicing are domain transformations, not table features.
-          const ordered = byTime ? [...rows].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)) : rows;
-          table.setRows(ordered.slice(page * pageSize, (page + 1) * pageSize));
-          caption.setText(`Task inspection · page ${page + 1}/${pageCount} · ${byTime ? "time descending" : "task order"}`);
-        };
-        update();
+        const controls = new Text(`q: close (${closeKeys})\nn/p: next/previous · s: sort`, 0, 0);
+        let layout: { width: number; height: number; lines: string[] } | undefined;
+        const invalidate = () => { layout = undefined; table.invalidate(); controls.invalidate(); };
 
-        // Only this host wrapper owns input and completion; Table is display-only.
+        // A margin-free, full-terminal managed overlay has a verified height budget.
+        // Ordinary custom screens do not: terminal height is NOT their allocation.
         return {
-          render: width => width === 0 ? [] : panel.render(width),
-          invalidate: () => panel.invalidate(),
+          render: width => {
+            if (width === 0) return [];
+            const height = tui.terminal.rows;
+            if (layout?.width === width && layout.height === height) return layout.lines.slice();
+            const close = width < 8 ? "q" : "q: close";
+            if (!Number.isSafeInteger(height) || height < 1) {
+              return [width < 8 ? close : truncateToWidth("q: close · host height unavailable", width)];
+            }
+            const hints = controls.render(width);
+            const tableBudget = height - 1 - hints.length; // one-line caption
+            const ordered = byTime ? [...rows].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)) : rows;
+            table.setColumns(taskColumns(width));
+            const pages = fitTablePages(table, ordered, width, Math.max(0, tableBudget));
+            pageCount = pages.length;
+            page = Math.min(page, pageCount - 1);
+            const selected = pages[page]!;
+            const caption = truncateToWidth(`Task inspection · page ${page + 1}/${pageCount} · ${byTime ? "time descending" : "task order"}`, width);
+            let lines: string[];
+            if (tableBudget < 1) {
+              // Never split a logical row or let the host clip away recovery input.
+              lines = [close];
+              if (height >= 2) lines.push(truncateToWidth("Resize to view tasks", width));
+            } else {
+              table.setRows(ordered.slice(selected.start, selected.end));
+              const body = selected.fits ? table.render(width)
+                : [truncateToWidth("Row cannot fit; resize or n/p", width)];
+              lines = [caption, ...body, ...hints];
+            }
+            layout = { width, height, lines };
+            return lines.slice();
+          },
+          invalidate,
           handleInput: data => {
             if (closed) return;
-            if (keybindings.matches(data, "tui.select.cancel")) {
+            if (keybindings.matches(data, "tui.select.cancel") || matchesKey(data, "q")) {
               closed = true;
               done();
               return;
             }
-            // Fullscreen Pi owns unmodified PageUp/PageDown for viewport scrolling.
-            // Printable alternatives keep this non-overlay screen navigable there.
             if (keybindings.matches(data, "tui.select.pageUp") || matchesKey(data, "p")) page = Math.max(0, page - 1);
             else if (keybindings.matches(data, "tui.select.pageDown") || matchesKey(data, "n")) page = Math.min(pageCount - 1, page + 1);
             else if (matchesKey(data, "s")) {
               byTime = !byTime;
               page = 0;
             } else return;
-            update();
+            invalidate();
             tui.requestRender();
           },
-          // No timers/subscriptions here. Disposal prevents late input completing twice.
           dispose: () => { closed = true; },
         };
+      }, {
+        overlay: true,
+        overlayOptions: { width: "100%", maxHeight: "100%", margin: 0, anchor: "top-left" },
       });
       ctx.ui.notify("Table screen closed", "info");
     },

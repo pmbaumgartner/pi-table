@@ -98,3 +98,88 @@ test("failed setters and renders preserve the last successful cached result", ()
   assert.deepEqual(table.render(5), ["ok"]);
   assert.equal(calls, 3);
 });
+
+test("measurement shares rendering cache and returns independent metadata", () => {
+  let calls = 0;
+  let styles = 0;
+  const table = new Table({
+    columns: [{ id: "x", header: "h", value: () => { calls++; return "abcd"; } }],
+    rows: [null], padding: 0, showHeader: false,
+    theme: { cell: text => { styles++; return text; } },
+  });
+  const measure = table.measure;
+  const first = measure(2);
+  assert.deepEqual(first, { height: 2, headerHeight: 0, frameHeight: 0,
+    rows: [{ start: 0, end: 2 }], status: "ready" });
+  first.rows[0].end = 99;
+  first.rows.push({ start: 9, end: 10 });
+  first.height = 99;
+  assert.deepEqual(table.render(2), ["ab", "cd"]);
+  assert.equal(measure(2).height, 2);
+  assert.deepEqual(measure(2).rows, [{ start: 0, end: 2 }]);
+  assert.deepEqual([calls, styles], [1, 2]);
+  table.render(4);
+  assert.equal(measure(4).height, 1);
+  assert.deepEqual([calls, styles], [2, 3]);
+  for (const width of [-1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => measure(width), RangeError);
+  }
+  assert.equal(measure(4).height, 1);
+  assert.equal(calls, 2);
+});
+
+test("measurement identifies physical header and row ranges excluding frames", () => {
+  for (const border of ["none", "ascii", "simple", "rounded"]) {
+    const table = new Table({
+      columns: [{ id: "x", header: "H\nI", width: 2, value: row => row }],
+      rows: ["abcd", "e\nf"], padding: 0, border, showRowSeparators: true,
+    });
+    const framed = border !== "none";
+    const measurement = table.measure(10);
+    assert.deepEqual(measurement, {
+      height: framed ? 10 : 7, headerHeight: 2, frameHeight: framed ? 4 : 1,
+      rows: framed ? [{ start: 4, end: 6 }, { start: 7, end: 9 }]
+        : [{ start: 2, end: 4 }, { start: 5, end: 7 }], status: "ready",
+    });
+    assert.equal(measurement.height, table.render(10).length);
+  }
+});
+
+test("measurement covers empty, hidden and narrow layouts", () => {
+  const table = new Table({ columns: [{ id: "x", header: "H", width: 2, value: row => row }],
+    rows: [], padding: 0, border: "ascii", emptyText: "none\nleft" });
+  assert.deepEqual(table.measure(4), { height: 6, headerHeight: 1, frameHeight: 5, rows: [], status: "ready" });
+  assert.deepEqual(table.measure(1), { height: 1, headerHeight: 0, frameHeight: 1, rows: [], status: "too-narrow" });
+  assert.deepEqual(table.measure(0), { height: 0, headerHeight: 0, frameHeight: 0, rows: [], status: "hidden" });
+  table.setColumns([]);
+  assert.equal(table.measure(4).status, "hidden");
+  const empty = new Table({ columns: [{ id: "x", header: "", value: () => "" }], rows: [],
+    showHeader: false, emptyText: "", padding: 0 });
+  assert.deepEqual(empty.measure(4), { height: 0, headerHeight: 0, frameHeight: 0, rows: [], status: "ready" });
+});
+
+test("measurement refreshes through setters, theme and explicit invalidation", () => {
+  const rows = ["a"];
+  const columns = [{ id: "x", header: "", value: row => row }];
+  const table = new Table({ rows, columns, padding: 0, showHeader: false });
+  assert.equal(table.measure(2).height, 1);
+  rows[0] = "abcd";
+  assert.equal(table.measure(2).height, 1);
+  table.setRows(rows);
+  assert.equal(table.measure(2).height, 2);
+  columns[0].value = () => "abcdef";
+  table.setColumns(columns);
+  assert.equal(table.measure(2).height, 3);
+  let styles = 0;
+  const theme = { cell: text => { styles++; return text; } };
+  table.setTheme(theme);
+  assert.equal(table.measure(2).height, 3);
+  table.render(2);
+  assert.equal(styles, 3);
+  table.setTheme(theme);
+  table.measure(2);
+  assert.equal(styles, 6);
+  columns[0].value = () => "a";
+  table.invalidate();
+  assert.equal(table.measure(2).height, 1);
+});

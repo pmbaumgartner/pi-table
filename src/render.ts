@@ -1,7 +1,7 @@
 import { sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { allocateWidths, requiredWidth, validateOptions } from "./layout.js";
 import { normalizeCellText } from "./cell-text.js";
-import type { TableOptions } from "./types.js";
+import type { TableMeasurement, TableOptions } from "./types.js";
 
 const reset = "\x1b[0m";
 
@@ -29,12 +29,22 @@ function ellipsize(text: string, width: number): string {
 export function renderTable<Row>(
   options: TableOptions<Row>,
   width: number,
-): string[] {
+): { lines: string[]; measurement: TableMeasurement } {
+  const measurement: TableMeasurement = { height: 0, headerHeight: 0, frameHeight: 0, rows: [], status: "ready" };
+  const result = (lines: string[]) => {
+    measurement.height = lines.length;
+    measurement.frameHeight = lines.length - measurement.headerHeight
+      - measurement.rows.reduce((sum, row) => sum + row.end - row.start, 0);
+    return { lines, measurement };
+  };
   if (!Number.isSafeInteger(width) || width < 0) {
     throw new RangeError("Table render width must be a nonnegative safe integer.");
   }
   validateOptions(options);
-  if (width === 0 || options.columns.length === 0) return [];
+  if (width === 0 || options.columns.length === 0) {
+    measurement.status = "hidden";
+    return result([]);
+  }
   const padding = options.padding ?? 1;
   const border = options.border ?? "none";
   const glyphs = border === "none" ? undefined : border === "ascii"
@@ -43,7 +53,8 @@ export function renderTable<Row>(
   const decoration = glyphs ? options.columns.length + 1 : 0;
   const required = requiredWidth(options.columns, padding, decoration);
   if (required > BigInt(width)) {
-    return [sliceByColumn(`Table needs at least ${required} columns`, 0, width, true)];
+    measurement.status = "too-narrow";
+    return result([sliceByColumn(`Table needs at least ${required} columns`, 0, width, true)]);
   }
 
   const natural = options.columns.map(() => 1);
@@ -65,7 +76,7 @@ export function renderTable<Row>(
     Math.max(0, messageWidth - spanOverhead));
   const interiorWidth = widths.reduce((sum, value) => sum + value + 2 * padding, 0)
     + (glyphs ? widths.length - 1 : 0);
-  if (rows.length === 0 && message === "") return [];
+  if (rows.length === 0 && message === "") return result([]);
 
   const styleBorder = (text: string): string => text && options.theme?.border
     ? isolate(text, options.theme.border(text)) : text;
@@ -103,10 +114,13 @@ export function renderTable<Row>(
   for (const [index, row] of rows.entries()) {
     if (index > 0 && ((options.showHeader !== false && index === 1 && glyphs) ||
         (options.showRowSeparators && (options.showHeader === false || index > 1)))) rule("middle");
+    const start = output.length;
     appendRow(row.map((lines, i) => lines.flatMap(line =>
       options.columns[i]!.overflow === "ellipsis"
         ? [ellipsize(line, widths[i]!)]
         : wrapLine(line, widths[i]!))), index);
+    if (options.showHeader !== false && index === 0) measurement.headerHeight = output.length - start;
+    else measurement.rows.push({ start, end: output.length });
   }
   if (message !== "") {
     if (rows.length > 0 && glyphs) rule("middle", false, true);
@@ -120,7 +134,7 @@ export function renderTable<Row>(
   if (glyphs) rule("bottom", message !== "" || rows.length === 0);
   // Grapheme boundaries can change when cells meet padding or neighboring cells.
   // Measuring fragments alone is therefore not enough to guarantee the host bound.
-  return output.map(line => {
+  return result(output.map(line => {
     if (visibleWidth(line) <= width) return line;
     // Pi's ANSI slicer can mismeasure clusters crossing SGR boundaries.
     // Fall back to a neutral literal line rather than repeatedly rescanning it.
@@ -129,5 +143,5 @@ export function renderTable<Row>(
       clipped = sliceByColumn(normalizeCellText(line), 0, width, true);
     }
     return clipped + (line.includes("\x1b[") ? reset : "");
-  });
+  }));
 }

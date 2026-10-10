@@ -62,3 +62,18 @@ export interface TableOptions<Row> {
   emptyText?: string;
   theme?: TableTheme<Row>;
 }
+
+/** Zero-based half-open physical content line range for one logical data row. */
+export interface TableRowRange {
+  start: number;
+  end: number;
+}
+
+/** Layout at a render width; rules and messages count as frame, not row content. */
+export interface TableMeasurement {
+  height: number;
+  headerHeight: number;
+  frameHeight: number;
+  rows: TableRowRange[];
+  status: "ready" | "too-narrow" | "hidden";
+}

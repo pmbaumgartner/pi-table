@@ -2,6 +2,12 @@
 
 ## Status
 
+This report records the original non-overlay screen. Issue `v0z8` subsequently
+replaced it with a managed height-budgeted overlay; see
+[the current layout API and runtime validation](height-budget-validation.md).
+The short-height limitation below remains historical evidence for the original
+surface, not the current inspection implementation.
+
 Automated rendering checks and actual PTY runtime checks passed as described
 below. Follow-up terminal-emulator inspection establishes layout and cell-style
 behavior at tested dimensions, not physical font/color perception. **Fullscreen

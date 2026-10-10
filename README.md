@@ -27,6 +27,7 @@ const table = new Table<Task>({
 });
 
 const lines: string[] = table.render(80);
+const layout = table.measure(80); // Same cached layout; layout.height === lines.length.
 table.setRows([{ name: "Build", seconds: 4 }]);
 table.setColumns(columns);
 table.setTheme(theme); // Pass {} to remove decorators.
@@ -38,14 +39,16 @@ table.invalidate();    // Also required after external dependency mutations.
 `new Table<Row>(options: TableOptions<Row>)` requires `columns` and `rows`.
 Optional settings are `border`, `showHeader`, `showRowSeparators`, `padding`,
 `expand`, `emptyText` and `theme`; their defaults and constraints are below.
-`render(width: number): string[]` and `invalidate(): void` retain their binding
+`render(width: number): string[]`, `measure(width: number): TableMeasurement`
+and `invalidate(): void` retain their binding
 when passed to a component wrapper. `setRows(readonly Row[])`,
 `setColumns(readonly TableColumn<Row>[])` and `setTheme(TableTheme<Row>)` return
 `void`; other options are constructor-only. There is no disposal or input API.
 
 The entry point exports `Table` and the types `CellValue`, `Alignment`,
 `CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
-`TableOptions<Row>` and `TableTheme<Row>`. Accessors return literal strings,
+`TableOptions<Row>`, `TableTheme<Row>`, `TableMeasurement` and `TableRowRange`.
+Accessors return literal strings,
 numbers, booleans, `null` or `undefined`: `0` and `false` remain visible, while
 nullish values become empty cells. Importing the library registers no commands
 and starts no timers; only the explicitly loaded examples do so.
@@ -108,6 +111,27 @@ without it messages remain unstyled. For muted Pi text, use
 Suppressed messages do not invoke it. `setTheme` replaces callbacks.
 Accessors and theme callbacks must be pure and synchronous.
 
+### Layout measurements
+
+`measure(width)` shares the exact layout and one-width cache used by `render`.
+It returns an independent metadata object with independently copied row ranges:
+
+- `height`: total physical output lines.
+- `headerHeight`: header content lines, excluding rules; zero for a hidden header.
+- `frameHeight`: all remaining non-row/non-header lines: borders, separators,
+  empty messages or the minimum-width notice.
+- `rows`: one zero-based half-open `{ start, end }` range per logical data row,
+  indexing `render(width)`; ranges exclude separator rules.
+- `status`: `ready`, `too-narrow` (notice instead of rows), or `hidden` (zero width
+  or no columns). A suppressed empty table is `ready` with height zero.
+
+Thus `height === headerHeight + frameHeight + sum(end - start)`.
+Measurement invokes the same pure accessors/decorators as rendering, not a
+separate estimate; external content/theme changes require the same invalidation.
+A different row slice can change automatic column widths and wrapping. Measure
+that candidate slice rather than summing ranges from a different dataset.
+The API does not allocate host space or implement paging/scrolling.
+
 ### Live Pi-theme recipe
 
 Row-value coloring is consumer-defined: `cell` receives the original row and
@@ -154,8 +178,8 @@ for automated versus actual runtime evidence.
 
 ### Cache and updates
 
-The table caches only the most recent successful render width and output, returning
-an independent shallow array copy on every render. Changing width rebuilds output.
+The table caches only the most recent successful render/measurement width and layout,
+returning independent output/metadata copies. Changing width rebuilds output.
 `setRows`, `setColumns`, and `setTheme` always invalidate, even when passed the same
 object references; a failed `setColumns` leaves state and cached output unchanged.
 External mutations to rows, columns, formatter dependencies, or the host theme require
@@ -180,12 +204,12 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
   existing theme callbacks read the current host theme.
 - `/table-demo clear` stops the timer and removes the widget. Re-running the
   command replaces the previous widget; disposal and session shutdown also stop it.
-- `/table-screen` inspects 24 simulated tasks, six per page. Use the displayed
-  `p`/`n` previous/next keys or configured page bindings (Page Up/Down by default);
-  fullscreen Pi reserves unmodified Page Up/Down for host viewport scrolling.
-  `s` toggles descending
-  elapsed-time sorting and resets to page one. Sorting and slicing belong to the host.
-  Use the displayed close binding (Escape by default). The host wrapper handles
+- `/table-screen` inspects 24 simulated tasks in a managed overlay, fitting whole
+  logical rows to the current height after reserving caption and wrapped controls.
+  Use `p`/`n` previous/next keys or configured page bindings (Page Up/Down by default).
+  `s` toggles descending elapsed-time sorting and resets to page one. Sorting and
+  slicing belong to the host. Use `q` or the displayed close binding (Escape by
+  default). The host wrapper handles
   input and calls Pi's completion callback; the table owns neither input nor closing.
   Completion restores the editor and posts a notification.
 
@@ -199,8 +223,9 @@ The consumer uses the **width supplied to the component**, not terminal globals:
 - At 80 columns and above, show Task, Status and Time.
 - Below 80 (including 60), remove Time first; retain Task and Status.
 - Below 40, remove Status too; at 40, task names and status remain visible.
-- Below 10, even the name minimum plus padding cannot fit: retain the bounded
-  minimum-width notice. Width zero renders nothing.
+- Below 10, even the name minimum plus padding cannot fit: the widget retains the
+  minimum-width notice; inspection shows a resize/row-fit fallback and close access.
+  Width zero renders nothing.
 
 This is consumer policy, not automatic core column dropping. Use the public
 `setColumns` API before rendering, and restore columns when growing again:
@@ -223,7 +248,8 @@ const view = {
 // Mount view in the Container; update rows on table as usual.
 ```
 
-The shared `taskTableView` implements this wrapper for both consumers. Adapt
+The widget's `taskTableView` implements this wrapper; inspection selects the same
+column sets before measuring candidate pages. Adapt
 breakpoints, minima and compact-field widths to your own data; fixed widths and
 minima remain authoritative for every selected column set. Hidden values remain
 in the rows and return on resize; inspection's time sorting still works when
@@ -238,9 +264,16 @@ session replacement and reload/shutdown. The screen creates no live resources.
 The table itself still needs no disposal hook.
 
 The inspection example demonstrates **paging, not scrolling or virtualization**.
-It uses the ordinary width-only custom surface, so six rows do not guarantee a
-height-bounded viewport on short terminals. See the
-[Stage 4 checks and surface limitations](docs/stage-4-integration.md).
+`examples/height-paging.ts` measures each candidate page, including header/frame
+costs, without splitting rows. It deliberately serves a small dataset, not large
+lists. The margin-free full-terminal overlay (`width`/`maxHeight: "100%"`) supplies
+a verified budget via public `tui.terminal.rows` in Pi 1.0.4. This is not a valid
+budget for ordinary custom screens or nested components. If a row cannot fit,
+inspection shows a notice; if controls consume the budget, it retains `q: close`
+and a resize notice when space permits. At extreme widths text cannot all be
+visible, but `q` and configured cancellation remain active. Unknown host height
+produces a close/recovery notice, not a claim of bounded paging.
+See [height-budget validation](docs/height-budget-validation.md).
 
 **Verification boundary:** compile/build and non-interactive smoke checks pass
 against Pi coding-agent/TUI **1.0.4**, Node **24.13.1** and TypeScript **6.0.3**.
@@ -254,9 +287,11 @@ checks observed live updates, widget resizing, reopening and reload in both
 modes; see [Stage 5 evidence and remaining checks](docs/stage-5-validation.md).
 Follow-up checks covered active theme replacement, all pages/end bounds,
 screen resize, repeated reload and new-session cleanup. Actual terminal-emulator
-grids and cell styles were inspected. Stages 1–4 are verified at the recorded
-dimensions, not arbitrary terminal sizes: at 80×12 fullscreen, bottom key hints
-are clipped, though paging/close work and resizing restores the composition.
+grids and cell styles were inspected. The original non-overlay screen clipped
+bottom hints at 80×12 fullscreen; the current managed overlay fits its own content
+and controls at that size in both modes, with short/narrow recovery and reopening
+verified in the [height-budget report](docs/height-budget-validation.md).
+This does not make arbitrary surrounding host composition height-bounded.
 Physical font rendering and contrast against a user's terminal background were
 not inspected.
 

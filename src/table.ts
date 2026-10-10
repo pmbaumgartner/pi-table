@@ -1,7 +1,7 @@
 import type { Component } from "@earendil-works/pi-tui";
 import { validateOptions } from "./layout.js";
 import { renderTable } from "./render.js";
-import type { TableColumn, TableOptions, TableTheme } from "./types.js";
+import type { TableColumn, TableMeasurement, TableOptions, TableTheme } from "./types.js";
 
 /**
  * Content-sized table component with optional structural styling.
@@ -9,19 +9,27 @@ import type { TableColumn, TableOptions, TableTheme } from "./types.js";
  */
 export class Table<Row> implements Component {
   private options: TableOptions<Row>;
-  private cache: { width: number; lines: string[] } | undefined;
+  private cache: { width: number; lines: string[]; measurement: TableMeasurement } | undefined;
 
   constructor(options: TableOptions<Row>) {
     validateOptions(options);
     this.options = { ...options };
   }
 
-  render = (width: number): string[] => {
+  private layout(width: number) {
     if (this.cache?.width !== width) {
-      const lines = renderTable(this.options, width);
-      this.cache = { width, lines };
+      const result = renderTable(this.options, width);
+      this.cache = { width, ...result };
     }
-    return this.cache.lines.slice();
+    return this.cache;
+  }
+
+  render = (width: number): string[] => this.layout(width).lines.slice();
+
+  /** Shares render caching and invalidation; returns independent metadata. */
+  measure = (width: number): TableMeasurement => {
+    const measurement = this.layout(width).measurement;
+    return { ...measurement, rows: measurement.rows.map(row => ({ ...row })) };
   };
 
   invalidate = (): void => {
