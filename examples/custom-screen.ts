@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Container, matchesKey, Text } from "@earendil-works/pi-tui";
-import { createTaskTable } from "./task-table.js";
+import { createTaskTable, taskTableView } from "./task-table.js";
 import type { Task } from "./task-table.js";
 
 /** Build first, then load with pi --extension ./examples/custom-screen.ts. */
@@ -25,7 +25,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         const panel = new Container();
         const caption = new Text("", 0, 0);
         panel.addChild(caption);
-        panel.addChild(table);
+        panel.addChild(taskTableView(table));
         const closeKeys = keybindings.getKeys("tui.select.cancel").join(" / ");
         const previousKeys = keybindings.getKeys("tui.select.pageUp").join(" / ");
         const nextKeys = keybindings.getKeys("tui.select.pageDown").join(" / ");

@@ -7,9 +7,53 @@ import { Table } from "../dist/index.js";
 const jiti = createJiti(import.meta.url);
 const { default: widgetExample } = await jiti.import("../examples/widget.ts");
 const { default: screenExample } = await jiti.import("../examples/custom-screen.ts");
-const { taskTheme } = await jiti.import("../examples/task-table.ts");
+const { taskTheme, createTaskTable, taskTableView } = await jiti.import("../examples/task-table.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
+
+function checkResponsive(component, primary) {
+  // Cross both boundaries down and back; headers must recover with the rows.
+  for (const width of [120, 80, 79, 60, 40, 39, 20, 9, 0, 40, 80, 120]) {
+    const lines = component.render(width);
+    assert.ok(lines.every(line => visibleWidth(line) <= width), `bounded at ${width}`);
+    const plain = lines.map(stripTerminalSequences).join("\n");
+    if (width >= 10) {
+      assert.match(plain, primary);
+      assert.doesNotMatch(plain, /Table needs/);
+      const header = lines.map(stripTerminalSequences).find(line => /\bTask\b/.test(line) && !/inspection/.test(line));
+      assert.ok(header);
+      assert.equal(/\bStatus\b/.test(header), width >= 40);
+      assert.equal(/\bTime\b/.test(header), width >= 80);
+    } else if (width === 0) assert.deepEqual(lines, []);
+    else assert.match(plain, /^Table/m);
+  }
+}
+
+test("responsive view preserves multiline names, compact ellipsis and render caching", () => {
+  let headers = 0;
+  const table = createTaskTable({ header: value => { headers++; return value; } });
+  const view = taskTableView(table);
+  table.setRows([{
+    name: "Build the terminal table with readable wrapped task information\n第二行",
+    status: "Running late",
+    seconds: 123456,
+  }]);
+  const wide = view.render(80).map(stripTerminalSequences).join("\n");
+  assert.match(wide, /Runnin…/);
+  assert.match(wide, /123…/);
+  assert.match(wide, /第二行/);
+  const count = headers;
+  view.render(80);
+  assert.equal(headers, count, "same-width rendering does not reinstall columns");
+  const narrow = view.render(40);
+  assert.ok(narrow.length > view.render(80).length, "primary names wrap at narrow widths");
+  assert.match(narrow.map(stripTerminalSequences).join("\n"), /第二行/);
+  assert.ok(narrow.every(line => visibleWidth(line) <= 40));
+  assert.equal(view.render(9).map(stripTerminalSequences).join("\n"), "Table nee");
+  assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
+  table.setRows([{ name: "New task", status: "Done", seconds: 4 }]);
+  assert.match(view.render(40).map(stripTerminalSequences).join("\n"), /New task\s+Done/);
+});
 
 function registration(extension) {
   const commands = new Map();
@@ -109,9 +153,12 @@ test("live widget batches redraws and stops on replacement, clear, disposal and 
   ui.theme = { style: value => `\x1b[31m${value}`, fg: (_color, value) => value };
   component.invalidate();
   assert.ok(component.render(80).some(line => line.includes("\x1b[31m")));
-  for (const width of [0, 20, 46, 80]) {
-    assert.ok(component.render(width).every(line => visibleWidth(line) <= width));
-  }
+  checkResponsive(component, /Build/);
+  component.render(40);
+  ui.theme = { style: value => `\x1b[34m${value}`, fg: (_color, value) => value };
+  component.invalidate();
+  assert.ok(component.render(40).some(line => line.includes("\x1b[34m")));
+  assert.ok(component.render(80).some(line => line.includes("\x1b[34m")));
   await show("clear", ctx);
   t.mock.timers.tick(1000);
   assert.equal(renders, 2);
@@ -178,9 +225,12 @@ test("inspection owns bounded paging, sorting, completion and fresh reopening", 
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
   assert.ok(component.render(80).some(line => line.includes("\x1b[32m")));
-  for (const width of [0, 20, 46, 80]) {
-    assert.ok(component.render(width).every(line => visibleWidth(line) <= width));
-  }
+  checkResponsive(component, /Task 01/);
+  component.render(40);
+  ui.theme = { style: value => `\x1b[35m${value}`, fg: (_color, value) => value };
+  component.invalidate();
+  assert.ok(component.render(40).some(line => line.includes("\x1b[35m")));
+  assert.ok(component.render(80).some(line => line.includes("\x1b[35m")));
   component.handleInput("tui.select.cancel");
   component.handleInput("tui.select.cancel");
   await pending;

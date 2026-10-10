@@ -1,5 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { TableTheme } from "@local/pi-table";
+import type { Component } from "@earendil-works/pi-tui";
+import type { TableColumn, TableTheme } from "@local/pi-table";
 import { Table } from "@local/pi-table";
 
 export type Task = { name: string; status: string; seconds: number };
@@ -32,15 +33,42 @@ export function liveTasks(tick: number): Task[] {
   });
 }
 
-/** Shared fixed-width fixture for the widget and custom-screen consumers. */
+const columns: readonly TableColumn<Task>[] = [
+  { id: "name", header: "Task", value: row => row.name, minWidth: 8 },
+  { id: "status", header: "Status", value: row => row.status, width: 7, overflow: "ellipsis" },
+  { id: "time", header: "Time", value: row => `${row.seconds}s`, width: 4, align: "right", overflow: "ellipsis" },
+];
+const primaryColumns = columns.slice(0, 2);
+const nameColumn = columns.slice(0, 1);
+
+/** Consumer policy: elapsed time disappears below 80, status below 40. */
+export function taskColumns(width: number): readonly TableColumn<Task>[] {
+  return width >= 80 ? columns : width >= 40 ? primaryColumns : nameColumn;
+}
+
+/** Shared responsive fixture; the core still enforces every supplied minimum. */
 export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table<Task> {
   return new Table<Task>({
     theme: typeof theme === "function" ? taskTheme(theme) : theme ?? {},
-    columns: [
-      { id: "name", header: "Task", value: row => row.name, width: 20 },
-      { id: "status", header: "Status", value: row => row.status, width: 12 },
-      { id: "time", header: "Time", value: row => `${row.seconds}s`, width: 8, align: "right" },
-    ],
+    columns,
+    expand: true,
     rows: liveTasks(0),
   });
+}
+
+/** Mount this view, but keep updating rows on the underlying Table. */
+export function taskTableView(table: Table<Task>): Component {
+  let current: readonly TableColumn<Task>[] | undefined;
+  return {
+    render: width => {
+      const next = taskColumns(width);
+      // Only a breakpoint crossing changes columns; retain same-width caching.
+      if (next !== current) {
+        table.setColumns(next);
+        current = next;
+      }
+      return table.render(width);
+    },
+    invalidate: () => table.invalidate(),
+  };
 }

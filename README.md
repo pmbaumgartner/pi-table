@@ -190,9 +190,47 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
   Completion restores the editor and posts a notification.
 
 Both commands require `ctx.mode === "tui"`; `hasUI` alone would also allow RPC.
-The three content widths are 20, 12 and 8, totaling **46 terminal columns**
-with default padding. Narrower widths show the bounded notice, not responsive
-column sizing. The fixture resolves semantic header/status colors from the current
+Responsive layouts are the recommended starting point. Both examples use
+`examples/task-table.ts`: task names are flexible (`minWidth: 8`, wrapping by
+default, `expand: true`), status is seven content columns, and elapsed time is
+four right-aligned content columns. Compact fields ellipsize each explicit line.
+The consumer uses the **width supplied to the component**, not terminal globals:
+
+- At 80 columns and above, show Task, Status and Time.
+- Below 80 (including 60), remove Time first; retain Task and Status.
+- Below 40, remove Status too; at 40, task names and status remain visible.
+- Below 10, even the name minimum plus padding cannot fit: retain the bounded
+  minimum-width notice. Width zero renders nothing.
+
+This is consumer policy, not automatic core column dropping. Use the public
+`setColumns` API before rendering, and restore columns when growing again:
+
+```ts
+const table = createTaskTable(() => ctx.ui.theme);
+// taskColumns returns stable column sets for these example breakpoints.
+let current: readonly TableColumn<Task>[] | undefined;
+const view = {
+  render(width: number) {
+    const next = taskColumns(width);
+    if (next !== current) {
+      table.setColumns(next); // Invalidates only when the column set changes.
+      current = next;
+    }
+    return table.render(width);
+  },
+  invalidate: () => table.invalidate(),
+};
+// Mount view in the Container; update rows on table as usual.
+```
+
+The shared `taskTableView` implements this wrapper for both consumers. Adapt
+breakpoints, minima and compact-field widths to your own data; fixed widths and
+minima remain authoritative for every selected column set. Hidden values remain
+in the rows and return on resize; inspection's time sorting still works when
+Time is hidden. Long task names wrap, including explicit multiline content,
+rather than replacing useful primary information with a notice.
+
+The fixture resolves semantic header/status colors from the current
 `ctx.ui.theme` on every uncached render, rather than retaining a replaced theme object.
 After external theme changes, invalidate the table and request a host redraw. Titles, key hints, lifecycle and redraws belong to the
 consumer. Widget timers are stopped idempotently on removal, replacement, disposal,
