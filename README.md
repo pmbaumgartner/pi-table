@@ -343,7 +343,7 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
   `tui.select.up/down` move by logical row, crossing pages and clamping at endpoints;
   `pageUp/pageDown` select the destination page's first row. Configured confirm
   chooses the visible, eligible task; cancel dismisses without choosing. Movement
-  never dispatches. Result notifications distinguish choice from cancellation.
+  never dispatches. Choosing posts a task-result notification; cancellation closes silently.
   Every opening starts fresh. `s` cycles original order → task ascending → task
   descending → numeric time ascending → numeric time descending → original order,
   preserving selected ID. Configured select actions take precedence over `s`.

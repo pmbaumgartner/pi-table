@@ -154,7 +154,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         width: taskReadingWidth, maxHeight: "100%", margin: screenMargin, anchor: "center",
         visible: (width, height) => { prepareViewport(width, height); return true; },
       } });
-      ctx.ui.notify(chosen ? `Chose ${chosen.name}` : "Task picker cancelled", "info");
+      if (chosen) ctx.ui.notify(`Chose ${chosen.name}`, "info");
     },
   });
 }

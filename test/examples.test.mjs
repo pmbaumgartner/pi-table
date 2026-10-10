@@ -433,5 +433,5 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
   component.handleInput("\x1b"); component.handleInput("\r");
   await second;
   assert.equal(completions, 2);
-  assert.deepEqual(notifications, ["Chose Task 02", "Task picker cancelled"]);
+  assert.deepEqual(notifications, ["Chose Task 02"]);
 });
