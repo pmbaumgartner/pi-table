@@ -36,6 +36,14 @@ export class Table<Row> implements Component {
     this.cache = undefined;
   };
 
+  /** Fully replaces configuration; omitted optional settings return to defaults. */
+  setOptions(options: TableOptions<Row>): void {
+    const next = { ...options };
+    validateOptions(next);
+    this.options = next;
+    this.invalidate();
+  }
+
   setRows(rows: readonly Row[]): void {
     this.options = { ...this.options, rows };
     this.invalidate();

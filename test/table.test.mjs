@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Table } from "../dist/index.js";
+import { visibleWidth } from "@earendil-works/pi-tui";
 
 test("only the most recent width is reused, with defensive output copies", () => {
   let values = 0;
@@ -97,6 +98,81 @@ test("failed setters and renders preserve the last successful cached result", ()
   fail = false;
   assert.deepEqual(table.render(5), ["ok"]);
   assert.equal(calls, 3);
+});
+
+test("setOptions rejects invalid configuration atomically, preserving cached and uncached layouts", () => {
+  let calls = 0;
+  const columns = [{ id: "x", header: "H", value: () => { calls++; return "ok"; } }];
+  const table = new Table({ columns, rows: [null], padding: 0, showHeader: false });
+  assert.deepEqual(table.render(8), ["ok"]);
+  const measurement = table.measure(8);
+  for (const invalid of [
+    { columns, rows: [], padding: -1, border: "ascii" },
+    { columns: [{ ...columns[0], width: 0 }], rows: [], padding: 0 },
+  ]) {
+    assert.throws(() => table.setOptions(invalid), RangeError);
+    assert.deepEqual(table.render(8), ["ok"]);
+    assert.deepEqual(table.measure(8), measurement);
+  }
+  assert.equal(calls, 1);
+  assert.deepEqual(table.render(9), ["ok"]); // Prior options survive beyond the cache.
+  assert.equal(calls, 2);
+});
+
+test("setOptions refreshes reused references without mutating caller-owned data", () => {
+  let text = "a";
+  let calls = 0;
+  const rows = Object.freeze([Object.freeze({})]);
+  const columns = Object.freeze([Object.freeze({
+    id: "x", header: "H", value: () => { calls++; return text; },
+  })]);
+  const theme = Object.freeze({ cell: segment => `\x1b[31m${segment}` });
+  const options = Object.freeze({ rows, columns, theme, padding: 0, showHeader: false });
+  const table = new Table(options);
+  assert.equal(table.measure(2).height, 1);
+  text = "abcd";
+  table.setOptions(options);
+  assert.equal(calls, 1); // Replacement does not render eagerly.
+  assert.equal(table.measure(2).height, 2);
+  assert.deepEqual(table.render(2), ["\x1b[0m\x1b[31mab\x1b[0m", "\x1b[0m\x1b[31mcd\x1b[0m"]);
+  assert.equal(calls, 2);
+});
+
+test("setOptions changes presentation on the same table and keeps output width-bounded", () => {
+  const columns = [{ id: "x", header: "H", value: row => row }];
+  const rows = ["a", "b"];
+  const table = new Table({ columns, rows, padding: 0, showHeader: false });
+  assert.deepEqual(table.render(8), ["a", "b"]);
+  table.setOptions({ columns, rows, border: "ascii", padding: 1, expand: true,
+    showHeader: true, showRowSeparators: true });
+  assert.deepEqual(table.render(8), [
+    "+------+", "| H    |", "+------+", "| a    |", "+------+", "| b    |", "+------+",
+  ]);
+  table.setOptions({ columns, rows: [], border: "rounded", padding: 0,
+    showHeader: false, emptyText: "empty" });
+  assert.deepEqual(table.render(8), ["╭─────╮", "│empty│", "╰─────╯"]);
+  for (const width of [0, 1, 2, 4, 8]) {
+    assert.ok(table.render(width).every(line => visibleWidth(line) <= width));
+    assert.equal(table.measure(width).height, table.render(width).length);
+  }
+});
+
+test("setOptions omission resets defaults and removes theme, with a shallow options snapshot", () => {
+  let styles = 0;
+  const columns = [{ id: "x", header: "H", value: row => row }];
+  const table = new Table({ columns, rows: ["a", "b"], border: "ascii", padding: 0,
+    showHeader: false, showRowSeparators: true, expand: true, emptyText: "custom",
+    theme: { cell: text => { styles++; return `\x1b[31m${text}`; } } });
+  table.render(12);
+  assert.equal(styles, 2);
+  const replacement = { columns, rows: ["a", "b"] };
+  table.setOptions(replacement);
+  replacement.border = "ascii";
+  replacement.rows = [];
+  assert.deepEqual(table.render(12), [" H ", " a ", " b "]);
+  assert.equal(styles, 2);
+  table.setOptions({ columns, rows: [] });
+  assert.deepEqual(table.render(12), [" H     ", "No rows"]);
 });
 
 test("measurement shares rendering cache and returns independent metadata", () => {

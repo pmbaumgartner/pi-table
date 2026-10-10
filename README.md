@@ -31,6 +31,7 @@ const layout = table.measure(80); // Same cached layout; layout.height === lines
 table.setRows([{ name: "Build", seconds: 4 }]);
 table.setColumns(columns);
 table.setTheme(theme); // Pass {} to remove decorators.
+table.setOptions({ columns, rows: [] }); // Full replacement: defaults, no theme.
 table.invalidate();    // Also required after external dependency mutations.
 // In a Pi host update handler, request a redraw after batching changes:
 // tui.requestRender();
@@ -43,7 +44,11 @@ Optional settings are `border`, `showHeader`, `showRowSeparators`, `padding`,
 and `invalidate(): void` retain their binding
 when passed to a component wrapper. `setRows(readonly Row[])`,
 `setColumns(readonly TableColumn<Row>[])` and `setTheme(TableTheme<Row>)` return
-`void`; other options are constructor-only. There is no disposal or input API.
+`void`. `setOptions(options: TableOptions<Row>): void` replaces the entire
+configuration, not a partial patch: `columns` and `rows` are required, omitted
+optional settings reset to their defaults, and omitting `theme` removes styling.
+Use the convenience setters to change only rows, columns or theme. There is no
+disposal or input API.
 
 The entry point exports `Table` and the types `CellValue`, `Alignment`,
 `CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
@@ -55,7 +60,7 @@ and starts no timers; only the explicitly loaded examples do so.
 
 ## Current rendering
 
-Columns may specify a positive safe integer `width` in terminal columns, excluding padding, or omit it for automatic sizing. Fixed widths exclude `minWidth`, `maxWidth`, and `grow`. Automatic columns have a positive safe integer minimum (default 1), an optional positive safe integer maximum at least that minimum, and finite nonnegative `grow` (default 1). Column IDs must be unique. Invalid constructor/setColumns configurations throw; a failed setter preserves the previous columns. Padding and render width must be nonnegative safe integers. Headers are shown by default; alignment defaults to left (`center` and `right` are also supported), with one space of horizontal padding per side (`padding: 0` removes it). Rows and headers support top-aligned multiline text and share literal-text normalization. Cells wrap by default using Pi word wrapping (long tokens split at grapheme boundaries); `overflow: "ellipsis"` truncates each explicit line with `…`. Explicit newlines, including blanks, are retained. In wrapping mode an indivisible glyph wider than its column becomes `?`, preserving later content. Pi wrapping may discard whitespace at wrap boundaries. CRLF/CR become LF, tabs become four spaces, and terminal sequences/controls are stripped.
+Columns may specify a positive safe integer `width` in terminal columns, excluding padding, or omit it for automatic sizing. Fixed widths exclude `minWidth`, `maxWidth`, and `grow`. Automatic columns have a positive safe integer minimum (default 1), an optional positive safe integer maximum at least that minimum, and finite nonnegative `grow` (default 1). Column IDs must be unique. Invalid constructor/setOptions/setColumns configurations throw; a failed replacement preserves the previous configuration and successful cached layout. Padding and render width must be nonnegative safe integers. Headers are shown by default; alignment defaults to left (`center` and `right` are also supported), with one space of horizontal padding per side (`padding: 0` removes it). Rows and headers support top-aligned multiline text and share literal-text normalization. Cells wrap by default using Pi word wrapping (long tokens split at grapheme boundaries); `overflow: "ellipsis"` truncates each explicit line with `…`. Explicit newlines, including blanks, are retained. In wrapping mode an indivisible glyph wider than its column becomes `?`, preserving later content. Pi wrapping may discard whitespace at wrap boundaries. CRLF/CR become LF, tabs become four spaces, and terminal sequences/controls are stripped.
 
 Output is content-sized by default. Natural widths use the longest normalized individual header/cell line (hidden headers do not contribute). After reserving fixed widths, minima, padding and border overhead, available space is distributed proportionally toward capped natural widths, with largest-remainder ties resolved in column order. `expand: true` distributes any remaining surplus by grow weight among automatic columns, respecting caps; `grow: 0` opts out only of surplus, not natural sizing. Columns are never dropped or shrunk below their minima. If fixed widths, minima, padding and borders cannot fit, a clipped `Table needs at least N columns` notice is rendered instead. Width zero or no columns returns no lines. With no rows, enabled headers are followed by `emptyText` (default `"No rows"`). Empty normalized text suppresses the message. Each explicit message line is ellipsized to the actual allocated table width, not the terminal width. The host owns row order and redraw scheduling.
 
@@ -180,8 +185,11 @@ for automated versus actual runtime evidence.
 
 The table caches only the most recent successful render/measurement width and layout,
 returning independent output/metadata copies. Changing width rebuilds output.
-`setRows`, `setColumns`, and `setTheme` always invalidate, even when passed the same
-object references; a failed `setColumns` leaves state and cached output unchanged.
+`setOptions`, `setRows`, `setColumns`, and `setTheme` always invalidate, even when
+passed the same object references. `setOptions` validates before assigning and
+invalidates once on success; a failed `setOptions` or `setColumns` leaves state
+and cached output/measurement unchanged. The options object is shallow-copied;
+caller-owned rows, columns and themes are retained by reference, never mutated.
 External mutations to rows, columns, formatter dependencies, or the host theme require
 a setter or `invalidate()` before rendering again. The host must also schedule redraw
 (e.g. `requestRender()`); invalidation alone does not redraw. The renderer owns no
