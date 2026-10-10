@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
-import { KeybindingsManager, TUI_KEYBINDINGS, stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { KeybindingsManager, TUI_KEYBINDINGS, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
 
@@ -273,7 +273,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   terminal.rows = 10;
   assert.deepEqual(draw(0), []);
   const narrow = draw(40).map(stripTerminalSequences);
-  const expectedHint = truncateToWidth("ctrl+u previous  ctrl+d next  s sort  ctrl+x close", 40);
+  const expectedHint = "ctrl+x close  s sort: task ascending";
   assert.equal(narrow.at(-1), stripTerminalSequences(expectedHint));
   assert.equal(narrow.filter(line => /ctrl\+[udx]/.test(line)).length, 1, "hints stay on one row at 40 columns");
   assert.equal(narrow.length, 9, "one hint row leaves six task rows in the height budget");
@@ -283,7 +283,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   assert.match(screenText(), /page 1\/4/);
   assert.match(screenText(), /Task 01/);
   assert.doesNotMatch(screenText(), /Task 07/);
-  assert.match(screenText(), /ctrl\+u previous  ctrl\+d next  s sort  ctrl\+x close/);
+  assert.match(screenText(), /ctrl\+x close  s sort: task ascending  ctrl\+u previous  ctrl\+d next/);
   component.handleInput("\x04");
   assert.match(screenText(), /page 2\/4/);
   assert.match(screenText(), /Multiline task detail/);
@@ -298,29 +298,60 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   assert.match(screenText(), /page 1\/1/, "resize clamps the selected page before rendering");
   terminal.rows = 10;
   assert.match(screenText(), /page 1\/4/);
+  component.handleInput("\x04");
+  component.handleInput("s");
+  assert.match(screenText(), /^task ascending/);
+  assert.match(screenText(), /page 1\/4/);
+  assert.match(screenText(), /Task 01/);
+  component.handleInput("s");
+  assert.match(screenText(), /^task descending/);
+  assert.match(screenText(), /page 1\/\d+/);
+  assert.ok(screenText().indexOf("Task 24") < screenText().indexOf("Task 23"));
+  component.handleInput("s");
+  assert.match(screenText(), /^time ascending/);
+  assert.match(screenText(), /page 1\/\d+/);
+  assert.ok(screenText().indexOf("Task 01") < screenText().indexOf("Task 10"));
   draw(40); // Time is hidden, but its full sorting definition remains available.
   component.handleInput("s");
   const hiddenTimeSort = draw(40).map(stripTerminalSequences).join("\n");
   assert.doesNotMatch(hiddenTimeSort, /\bTime\b/);
+  assert.match(hiddenTimeSort, /^time descending · page 1/);
   assert.ok(hiddenTimeSort.includes("Task 23") && hiddenTimeSort.includes("Task 05"));
   assert.ok(hiddenTimeSort.indexOf("Task 23") < hiddenTimeSort.indexOf("Task 05"));
-  assert.match(screenText(), /page 1\/\d+.*time descending/);
+  assert.match(screenText(), /page 1\/\d+/);
   assert.ok(screenText().indexOf("Task 23") < screenText().indexOf("Task 05"));
+  const sortedNames = [];
+  let previousCaption;
+  while (true) {
+    const rendered = screenText();
+    const caption = rendered.split("\n")[0];
+    if (caption === previousCaption) break;
+    previousCaption = caption;
+    sortedNames.push(...rendered.matchAll(/Task (\d{2})/g));
+    component.handleInput("\x04");
+  }
+  const expected = Array.from({ length: 24 }, (_, i) => i + 1)
+    .sort((a, b) => ((b - 1) * 7) % 31 - ((a - 1) * 7) % 31);
+  assert.deepEqual(sortedNames.map(match => Number(match[1])), expected,
+    "every page partitions the globally numeric-sorted dataset exactly once");
   component.handleInput("s");
+  assert.match(screenText(), /page 1\/4/);
   for (let i = 0; i < 5; i++) component.handleInput("\x15");
-  assert.match(screenText(), /page 1\/4.*task order/);
+  assert.match(screenText(), /page 1\/4/);
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
   assert.ok(draw(80)[0].includes("\x1b[32m"), "caption rebuilds from the live theme on invalidation");
-  for (const [width, height] of [[80, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
+  for (const [width, height] of [[120, 12], [80, 12], [60, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
     terminal.rows = height;
     const lines = draw(width);
     assert.ok(lines.length <= height);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    if (width >= 80) assert.match(lines.map(stripTerminalSequences).join("\n"), /ctrl\+x close/);
+    if (width >= 20) assert.match(lines.map(stripTerminalSequences).join("\n"), /ctrl\+x close/);
     if (width >= 20 && height >= 12) assert.match(lines.join("\n"), /Task 01/);
   }
   assert.match(screenText(), /Task 01/);
+  terminal.rows = 2;
+  assert.match(draw(80).join("\n"), /Resize to view tasks/);
   terminal.rows = 1;
   assert.ok(draw(1).every(line => visibleWidth(line) <= 1));
   terminal.rows = undefined;
@@ -344,10 +375,41 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   component.handleInput("\x04");
   assert.equal(renders, renderCount, "closed screen ignores late input");
   const reopened = open("", ctx);
-  assert.match(screenText(), /page 1\/4.*task order/);
+  assert.match(screenText(), /page 1\/4/);
+  terminal.rows = 1;
+  draw(0);
   component.handleInput("\x18");
   await reopened;
   assert.equal(completions, 2);
   await open("", { mode: "rpc", ui });
   assert.equal(completions, 2);
+});
+
+test("inspection reserves full default and multiple cancel hints before secondary actions", async () => {
+  initTheme("dark", false);
+  for (const keys of [undefined, ["escape", "ctrl+x", "ctrl+c"]]) {
+    const bindings = new KeybindingsManager(TUI_KEYBINDINGS,
+      keys ? { "tui.select.cancel": keys } : {});
+    const close = `${bindings.getKeys("tui.select.cancel").join("/")} close`;
+    let component;
+    let viewport;
+    const pending = registration(screenExample).commands.get("table-screen")("", {
+      mode: "tui", ui: { theme: plainTheme, notify: () => {},
+        custom: (factory, options) => new Promise(resolve => {
+          viewport = options.overlayOptions.visible;
+          component = factory({ terminal: { columns: 80, rows: 10 }, requestRender: () => {} },
+            plainTheme, bindings, resolve);
+        }),
+      },
+    });
+    for (const width of [visibleWidth(close), visibleWidth(close) + 2, 60, 80, 120]) {
+      viewport(width, 10);
+      const lines = component.render(width).map(stripTerminalSequences);
+      assert.ok(lines.at(-1).startsWith(close), `full close instruction at ${width}`);
+      assert.ok(lines.every(line => visibleWidth(line) <= width));
+      if (width <= visibleWidth(close) + 2) assert.equal(lines.at(-1), close);
+    }
+    component.handleInput("\x1b");
+    await pending;
+  }
 });

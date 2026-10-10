@@ -1,6 +1,6 @@
 import { rawKeyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import { sortRows } from "@local/pi-table";
+import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { sortRows, type RowSortOptions } from "@local/pi-table";
 import { createTaskTable, taskColumns, taskColumnDefinitions } from "./task-table.js";
 import type { Task } from "./task-table.js";
 import type { TablePage } from "./height-paging.js";
@@ -25,16 +25,32 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         }));
         let page = 0;
         let pageCount = 1;
-        let byTime = false;
+        // Consumer-owned cycle: no selection state belongs in Table.
+        const sorts: readonly (RowSortOptions | undefined)[] = [
+          undefined,
+          { columnId: "name", direction: "ascending" },
+          { columnId: "name", direction: "descending" },
+          { columnId: "time", direction: "ascending" },
+          { columnId: "time", direction: "descending" },
+        ];
+        const labels = ["task order", "task ascending", "task descending", "time ascending", "time descending"];
+        let sortIndex = 0;
         let closed = false;
         const table = createTaskTable(() => ctx.ui.theme);
         const hint = (action: "tui.select.pageUp" | "tui.select.pageDown" | "tui.select.cancel", label: string) =>
           rawKeyHint(keybindings.getKeys(action).join("/"), label);
         const closeHint = () => hint("tui.select.cancel", "close");
-        const controls = () => [
-          hint("tui.select.pageUp", "previous"), hint("tui.select.pageDown", "next"),
-          rawKeyHint("s", "sort"), closeHint(),
-        ].join("  ");
+        const controls = () => {
+          // Never truncate away cancellation to make room for secondary actions.
+          let line = truncateToWidth(closeHint(), width);
+          for (const item of [
+            rawKeyHint("s", `sort: ${labels[(sortIndex + 1) % sorts.length]}`),
+            hint("tui.select.pageUp", "previous"), hint("tui.select.pageDown", "next"),
+          ]) {
+            if (visibleWidth(`${line}  ${item}`) <= width) line += `  ${item}`;
+          }
+          return line;
+        };
         let width = tui.terminal.columns;
         let height = tui.terminal.rows;
         let lines: string[] = [];
@@ -57,13 +73,14 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           }
           const selected = pages[page]!;
           table.setRows(ordered.slice(selected.start, selected.end));
-          const caption = truncateToWidth(ctx.ui.theme.style(`Task inspection · page ${page + 1}/${pageCount} · ${byTime ? "time descending" : "task order"}`, { fg: "accent", bold: true }), width);
+          const caption = truncateToWidth(ctx.ui.theme.style(`${labels[sortIndex]} · page ${page + 1}/${pageCount} · Task inspection`, { fg: "accent", bold: true }), width);
           const body = selected.fits ? table.render(width)
             : [truncateToWidth(`Row cannot fit; resize or ${hint("tui.select.pageUp", "previous")}  ${hint("tui.select.pageDown", "next")}`, width)];
           lines = [caption, ...body, ...hints];
         };
         const preparePages = () => {
-          ordered = byTime ? sortRows(rows, taskColumnDefinitions, { columnId: "time", direction: "descending" }) : rows;
+          const sort = sorts[sortIndex];
+          ordered = sort ? sortRows(rows, taskColumnDefinitions, sort) : rows;
           if (width > 0 && Number.isSafeInteger(height) && height >= 1) {
             table.setColumns(taskColumns(width));
             const budget = Math.max(0, height - 2);
@@ -101,7 +118,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
             if (keybindings.matches(data, "tui.select.pageUp")) page = Math.max(0, page - 1);
             else if (keybindings.matches(data, "tui.select.pageDown")) page = Math.min(pageCount - 1, page + 1);
             else if (matchesKey(data, "s")) {
-              byTime = !byTime;
+              sortIndex = (sortIndex + 1) % sorts.length;
               page = 0;
               preparePages();
               tui.requestRender();

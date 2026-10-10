@@ -34,7 +34,7 @@ export function liveTasks(tick: number): Task[] {
 }
 
 export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
-  { id: "name", header: "Task", value: row => row.name, minWidth: 8 },
+  { id: "name", header: "Task", value: row => row.name, compare: (a, b) => a.name.localeCompare(b.name), minWidth: 8 },
   { id: "status", header: "Status", value: row => row.status, width: 7, overflow: "ellipsis" },
   { id: "time", header: "Time", value: row => `${row.seconds}s`, compare: (a, b) => a.seconds - b.seconds, width: 4, align: "right", overflow: "ellipsis" },
 ];

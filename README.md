@@ -252,8 +252,14 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 - `/table-screen` inspects 24 simulated tasks in a managed overlay, fitting whole
   logical rows to the current height after reserving a caption and one key-hint line.
   Use configured page bindings (Page Up/Down by default) for previous/next pages.
-  `s` toggles descending elapsed-time sorting and resets to page one. Sorting and
-  slicing belong to the host. Use the displayed cancel bindings (Escape/Ctrl+C by
+  `s` cycles original order → task ascending → task descending → numeric time
+  ascending → numeric time descending → original order, resetting to page one.
+  The caption shows the active sort; the hint names the next sort. Full shared
+  column definitions sort underlying values with `sortRows` before height paging,
+  even when Time is hidden. Controls and slicing belong to the consumer.
+  Close bindings receive space first; secondary hints appear only when they fit.
+  At tiny sizes cancellation remains active, with resize guidance when possible.
+  Use the displayed cancel bindings (Escape/Ctrl+C by
   default) to close. The host wrapper handles
   input and calls Pi's completion callback; the table owns neither input nor closing.
   Completion restores the editor and posts a notification.
