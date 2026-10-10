@@ -264,7 +264,7 @@ test("selection gutter marks only the first wrapped line and styles selected fil
   const contexts = [];
   const markers = [];
   const rows = [{ a: "abcd", b: "x" }, { a: "z", b: "y" }];
-  const table = new Table({
+  const options = {
     columns: [
       { id: "a", header: "A", width: 2, value: row => row.a },
       { id: "b", header: "B", width: 1, value: row => row.b },
@@ -274,7 +274,8 @@ test("selection gutter marks only the first wrapped line and styles selected fil
       cell: (text, context) => { contexts.push({ text, ...context }); return text; },
       selectionMarker: (text, context) => { markers.push(context); return text; },
     },
-  });
+  };
+  const table = new Table(options);
   const lines = table.render(8);
   assert.deepEqual(lines, ["  +--+-+", "  |A |B|", "  +--+-+", "> |ab|x|", "  |cd| |", "  +--+-+", "  |z |y|", "  +--+-+"]);
   assert.deepEqual(table.measure(8), {
@@ -286,8 +287,22 @@ test("selection gutter marks only the first wrapped line and styles selected fil
   assert.ok(contexts.slice(0, 4).every(c => c.selected && c.selectionFocused));
   assert.equal(contexts[3].text, " ");
   assert.ok(contexts.slice(4).every(c => !c.selected && !c.selectionFocused));
+  assert.ok(contexts.slice(0, 4).every(c => c.row === rows[0] && c.rowIndex === 0));
+  assert.ok(contexts.slice(4).every(c => c.row === rows[1] && c.rowIndex === 1));
   table.setSelection({ rowIndex: 0, focused: false });
   assert.equal(table.render(8)[3], "* |ab|x|");
+
+  contexts.length = 0;
+  markers.length = 0;
+  table.setOptions({ ...options, showHeader: false });
+  assert.deepEqual(table.render(8), [lines[0], ...lines.slice(3)]);
+  assert.deepEqual(table.measure(8), {
+    height: 6, headerHeight: 0, frameHeight: 3,
+    rows: [{ start: 1, end: 3 }, { start: 4, end: 5 }], status: "ready",
+  });
+  assert.deepEqual(markers, [{ row: rows[0], rowIndex: 0, focused: true }]);
+  assert.ok(contexts.slice(0, 4).every(c => c.row === rows[0] && c.rowIndex === 0 && c.selected));
+  assert.ok(contexts.slice(4).every(c => c.row === rows[1] && c.rowIndex === 1 && !c.selected));
 });
 
 test("selection is copied, invalid replacements are atomic, and focus/theme invalidates cache", () => {

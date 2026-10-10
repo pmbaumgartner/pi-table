@@ -57,8 +57,9 @@ export function renderTable<Row>(
     for (const line of lines) natural[i] = Math.max(natural[i]!, visibleWidth(line));
     return lines;
   });
+  const header = options.showHeader !== false
+    ? measure(options.columns.map(c => normalizeCellText(c.header))) : undefined;
   const rows: string[][][] = [];
-  if (options.showHeader !== false) rows.push(measure(options.columns.map(c => normalizeCellText(c.header))));
   for (const row of options.rows) rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
   const paddingOverhead = Number(requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0));
   const contentBudget = width - gutterWidth - paddingOverhead - decoration;
@@ -70,7 +71,7 @@ export function renderTable<Row>(
     Math.max(0, messageWidth + padding - spanOverhead));
   const interiorWidth = widths.reduce((sum, value) => sum + value + 2 * padding, 0)
     + (glyphs ? widths.length - 1 : 0);
-  if (rows.length === 0 && message === "") return result([]);
+  if (!header && rows.length === 0 && message === "") return result([]);
 
   const styleBorder = (text: string): string => text && options.theme?.border
     ? options.theme.border(text) : text;
@@ -84,18 +85,15 @@ export function renderTable<Row>(
     const segments = spanning ? [interiorWidth] : widths.map(w => w + 2 * padding);
     output.push(styleBorder(left + segments.map(w => glyphs.horizontal.repeat(w)).join(toSpan ? glyphs.up : join) + right));
   };
-  if (glyphs) rule("top", rows.length === 0);
-  const appendRow = (cells: readonly string[][], index: number): void => {
-    const rowIndex = index - (options.showHeader !== false ? 1 : 0);
-    const selected = rowIndex >= 0 && options.selection?.rowIndex === rowIndex;
-    const selectionFocused = selected && options.selection!.focused;
-    if (selected) {
-      const marker = border === "ascii" ? (selectionFocused ? "> " : "* ")
-        : (selectionFocused ? "→ " : "• ");
-      markers.set(output.length, options.theme?.selectionMarker?.(marker, {
-        row: options.rows[rowIndex]!, rowIndex, focused: selectionFocused,
-      }) ?? marker);
-    }
+  if (glyphs) rule("top", !header && rows.length === 0);
+  const appendRow = (
+    row: readonly string[][],
+    decorate: (segment: string, columnId: string) => string | undefined,
+  ): void => {
+    const cells = row.map((lines, i) => lines.flatMap(line =>
+      options.columns[i]!.overflow === "ellipsis"
+        ? [ellipsize(line, widths[i]!)]
+        : wrapLine(line, widths[i]!)));
     const height = cells.reduce((maximum, cell) => Math.max(maximum, cell.length), 1);
     for (let lineIndex = 0; lineIndex < height; lineIndex++) {
       output.push(vertical + cells.map((cell, columnIndex) => {
@@ -107,27 +105,38 @@ export function renderTable<Row>(
         const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
         const segment = edge + aligned + edge;
         const columnId = options.columns[columnIndex]!.id;
-        const styled = rowIndex < 0
-          ? options.theme?.header?.(segment, columnId)
-          : options.theme?.cell?.(segment, { row: options.rows[rowIndex]!, rowIndex, columnId, selected, selectionFocused });
+        const styled = decorate(segment, columnId);
         return styled ?? segment;
       }).join(vertical) + vertical);
     }
   };
 
-  for (const [index, row] of rows.entries()) {
-    if (index > 0 && ((options.showHeader !== false && index === 1 && glyphs) ||
-        (options.showRowSeparators && (options.showHeader === false || index > 1)))) rule("middle");
+  if (header) {
     const start = output.length;
-    appendRow(row.map((lines, i) => lines.flatMap(line =>
-      options.columns[i]!.overflow === "ellipsis"
-        ? [ellipsize(line, widths[i]!)]
-        : wrapLine(line, widths[i]!))), index);
-    if (options.showHeader !== false && index === 0) measurement.headerHeight = output.length - start;
-    else measurement.rows.push({ start, end: output.length });
+    appendRow(header, (segment, columnId) => options.theme?.header?.(segment, columnId));
+    measurement.headerHeight = output.length - start;
+    if (rows.length > 0 && glyphs) rule("middle");
+  }
+  for (const [rowIndex, cells] of rows.entries()) {
+    if (rowIndex > 0 && options.showRowSeparators) rule("middle");
+    const start = output.length;
+    const row = options.rows[rowIndex]!;
+    const selected = options.selection?.rowIndex === rowIndex;
+    const selectionFocused = selected && options.selection!.focused;
+    if (selected) {
+      const marker = border === "ascii" ? (selectionFocused ? "> " : "* ")
+        : (selectionFocused ? "→ " : "• ");
+      markers.set(start, options.theme?.selectionMarker?.(marker, {
+        row, rowIndex, focused: selectionFocused,
+      }) ?? marker);
+    }
+    appendRow(cells, (segment, columnId) => options.theme?.cell?.(segment, {
+      row, rowIndex, columnId, selected, selectionFocused,
+    }));
+    measurement.rows.push({ start, end: output.length });
   }
   if (message !== "") {
-    if (rows.length > 0 && glyphs) rule("middle", false, true);
+    if (header && glyphs) rule("middle", false, true);
     for (const line of messageLines) {
       const text = edge + ellipsize(line, interiorWidth - padding);
       const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
@@ -135,7 +144,7 @@ export function renderTable<Row>(
       output.push(vertical + (styled ?? segment) + vertical);
     }
   }
-  if (glyphs) rule("bottom", message !== "" || rows.length === 0);
+  if (glyphs) rule("bottom", message !== "" || (!header && rows.length === 0));
   // Grapheme boundaries can change when cells meet padding or neighboring cells.
   // Measuring fragments alone is therefore not enough to guarantee the host bound.
   return result(output.map((content, index) => {
