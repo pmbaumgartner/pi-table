@@ -42,6 +42,33 @@ export interface CellContext<Row> {
   selectionFocused: boolean;
 }
 
+/** Fresh descriptor snapshot; row retains its original reference, not a deep clone. */
+export interface SelectedRow<Row> {
+  readonly id: string;
+  readonly row: Row;
+  /** Zero-based index in the full current ordered/filtered dataset. */
+  readonly rowIndex: number;
+}
+
+export interface RowSelectionChange<Row> {
+  readonly previous: SelectedRow<Row> | null;
+  readonly current: SelectedRow<Row> | null;
+  readonly reason: "navigation" | "programmatic" | "rows";
+}
+
+export interface RowSelectionOptions<Row> {
+  /** Order and IDs are snapshotted; domain row references are retained. */
+  rows: readonly Row[];
+  /** Pure synchronous accessor returning stable, unique, nonempty string IDs. */
+  getRowId: (row: Row) => string;
+  /**
+   * Synchronous after commit; exceptions propagate without rollback.
+   * Must not synchronously mutate this controller. Descriptors are fresh snapshots;
+   * replace row objects and call setRows for updates (in-place mutation emits nothing).
+   */
+  onSelectionChange?: (event: RowSelectionChange<Row>) => void;
+}
+
 export interface TableSelection {
   /** Local index in the table's current rows; out-of-range indices select nothing. */
   rowIndex: number | null;
