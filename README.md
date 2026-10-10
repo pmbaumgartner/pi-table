@@ -41,7 +41,7 @@ table.invalidate();    // Also required after external dependency mutations.
 
 `new Table<Row>(options: TableOptions<Row>)` requires `columns` and `rows`.
 Optional settings are `border`, `showHeader`, `showRowSeparators`, `padding`,
-`expand`, `emptyText` and `theme`; their defaults and constraints are below.
+`expand`, `emptyText`, `selection` and `theme`; their defaults and constraints are below.
 `render(width: number): string[]`, `measure(width: number): TableMeasurement`
 and `invalidate(): void` retain their binding
 when passed to a component wrapper. `setRows(readonly Row[])`,
@@ -49,13 +49,14 @@ when passed to a component wrapper. `setRows(readonly Row[])`,
 `void`. `setOptions(options: TableOptions<Row>): void` replaces the entire
 configuration, not a partial patch: `columns` and `rows` are required, omitted
 optional settings reset to their defaults, and omitting `theme` removes styling.
-Use the convenience setters to change only rows, columns or theme. There is no
+Use the convenience setters to change only rows, columns, theme or selection. There is no
 disposal or input API.
 
-The entry point exports `Table`, `sortRows`, and the types `CellValue`, `Alignment`,
+The entry point exports `Table`, `sortRows`, `RowSelection`, and the types `CellValue`, `Alignment`,
 `CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
 `TableOptions<Row>`, `TableTheme<Row>`, `TableMeasurement`, `TableRowRange`,
-`SortDirection` and `RowSortOptions`.
+`SortDirection`, `RowSortOptions`, `SelectedRow<Row>`, `RowSelectionChange<Row>`,
+`RowSelectionOptions<Row>`, `TableSelection` and `SelectionMarkerContext<Row>`.
 Accessors return literal strings,
 numbers, booleans, `null` or `undefined`: `0` and `false` remain visible, while
 nullish values become empty cells. Importing the library registers no commands
@@ -90,6 +91,95 @@ hidden columns remain sortable. Unknown IDs throw `Error` with
 `Sort column "<id>" has no comparator`, even for empty input. Consumers own sort
 state, input, paging, and redraw requests; the helper mutates neither rows nor
 columns (comparators must also avoid mutation).
+
+## Row selection and caller-owned actions
+
+`RowSelection<Row>` owns identity over the **entire current ordered/filtered dataset**;
+`Table` only renders/measures its current slice. Hosts own input, focus, pages,
+actions and lifecycle. Neither object dispatches actions or schedules redraws.
+
+```ts
+import { RowSelection } from "@local/pi-table";
+const selection = new RowSelection({ rows, getRowId: row => row.id });
+selection.first(); // Construction is unselected; deliberate picker entry.
+selection.move("next"); // "previous" also supported; clamps at endpoints.
+selection.last();
+selection.select(null); // Clear; select(id) requires a current ID.
+selection.setRows(ordered); // Preserve identity across sorting/replacement.
+const selected = selection.getSelected(); // Fresh { id, row, rowIndex } or null.
+// Host confirm handler: capture once, then check current eligibility.
+if (selected && focused && visible && canChoose(selected.row)) {
+  choose(selected.row); // Direct synchronous dispatch belongs to the host.
+}
+```
+
+IDs must be unique nonempty strings, independent of sorted position. A pure
+synchronous `getRowId` snapshots IDs/order on construction and replacement;
+original row references are retained. Invalid IDs, duplicates or accessor failures
+leave existing rows and selection intact. Unknown `select(id)` throws without changing state.
+Removing the selected ID clears it; returning IDs and empty-to-populated updates
+never silently select. From no selection, next chooses first and previous last;
+empty navigation is a no-op.
+
+Optional `onSelectionChange({ previous, current, reason })` runs synchronously after
+commit only when selected ID, row reference or global index changes. Reasons are
+`navigation`, `programmatic`, `rows`. Descriptors are fresh snapshots; rows are not
+deep-cloned. Replace row objects and call `setRows` for observable updates;
+in-place mutation alone emits nothing. Callback exceptions propagate without rollback.
+Callbacks must not synchronously mutate the same controller.
+
+`TableSelection` is `{ rowIndex: number | null, focused: boolean }`:
+`table.setSelection({ rowIndex: selected ? selected.rowIndex - page.start : null,
+focused })` maps a **global controller index** to the **local Table slice index**.
+Providing selection, even null/out-of-range, reserves two content cells outside
+the left edge. Omission or `setSelection(undefined)` removes the gutter;
+full-replacement `setOptions` omission also removes it. Accepted presentation is
+copied; indices must be nonnegative safe integers or null. Invalid setters preserve
+configuration/cache. Selection setters always invalidate but never emit events.
+
+Focused/unfocused first-line markers are `→ `/`• ` (`> `/`* ` for ASCII borders).
+Headers, continuation lines and unselected rows reserve blank gutter space.
+Cell callbacks receive `selected` and `selectionFocused` on every physical segment,
+including filler blanks. `theme.selectionMarker(text, { row, rowIndex, focused })`
+receives a local index and follows the same pure, width-preserving, self-closing SGR
+contract as other decorators. Decorate the identifying cell/marker in live accent
+when focused and the unfocused marker quietly; plain markers still work without color.
+
+On data/order or geometry changes, reconcile the full controller, fit candidates
+with gutter enabled, then restore the selected slice/local index before displaying.
+Measurements change Table rows but not controller identity. Selection-only navigation
+reuses page boundaries; focus/theme changes require presentation invalidation, not
+refitting. Batch updates and request one redraw, including row updates that emit no
+selection event. Rendering should return prepared output without domain mutations
+or I/O. Empty datasets have no synthetic page or confirm action. A selected row
+that cannot fit keeps its identity but cannot be activated until visible.
+
+### Optional async host recipe
+
+V1's picker is synchronous. For an optional async action, capture row/ID before
+awaiting, check current eligibility/permissions and set pending synchronously:
+
+```ts
+const target = selection.getSelected();
+if (!target || pending || closed || !canRun(target.row)) return;
+pending = true;
+const version = viewVersion;
+try {
+  const result = await run(target.row, target.id);
+  if (!closed && version === viewVersion) showSuccess(result);
+} catch (error) {
+  if (!closed && version === viewVersion) showError(error);
+} finally {
+  if (!closed && version === viewVersion) pending = false;
+}
+```
+
+The caller decides navigation while pending, cancellation support, progress/error
+surfaces, and whether success closes the UI. If replacing the view increments
+`viewVersion`, initialize that view's pending state before accepting another action. Dismissal is not rollback: abort only
+operations supporting abort. Async previews likewise catch their own errors and
+ignore stale/closed-view results. No action runner, pending lifecycle or error
+subsystem belongs to the library.
 
 ## Current rendering
 
@@ -134,7 +224,7 @@ zero-width/no-columns and impossible-width behavior takes precedence.
 
 ### Theme callbacks
 
-`theme.header(text, columnId)`, `theme.cell(text, { row, rowIndex, columnId })`,
+`theme.header(text, columnId)`, `theme.cell(text, { row, rowIndex, columnId, selected, selectionFocused })`,
 `theme.emptyText(text)` and `theme.border(text)` are trusted synchronous,
 side-effect-free SGR decorators.
 They must preserve visible text and width and must not emit terminal actions.
@@ -223,10 +313,10 @@ status styling.
 
 The table caches only the most recent successful render/measurement width and layout,
 returning independent output/metadata copies. Changing width rebuilds output.
-`setOptions`, `setRows`, `setColumns`, and `setTheme` always invalidate, even when
+`setOptions`, `setRows`, `setColumns`, `setSelection`, and `setTheme` always invalidate, even when
 passed the same object references. `setOptions` validates before assigning and
 invalidates once on success; a failed `setOptions` or `setColumns` leaves state
-and cached output/measurement unchanged. The options object is shallow-copied;
+and cached output/measurement unchanged. The options object and selection presentation are shallow-copied;
 caller-owned rows, columns and themes are retained by reference, never mutated.
 External mutations to rows, columns, formatter dependencies, or the host theme require
 a setter or `invalidate()` before rendering again. The host must also schedule redraw
@@ -249,20 +339,18 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
   existing theme callbacks read the current host theme.
 - `/table-demo clear` stops the timer and removes the widget. Re-running the
   command replaces the previous widget; disposal and session shutdown also stop it.
-- `/table-screen` inspects 24 simulated tasks in a managed overlay, fitting whole
-  logical rows to the current height after reserving a caption and one key-hint line.
-  Use configured page bindings (Page Up/Down by default) for previous/next pages.
-  `s` cycles original order → task ascending → task descending → numeric time
-  ascending → numeric time descending → original order, resetting to page one.
-  The caption shows the active sort; the hint names the next sort. Full shared
-  column definitions sort underlying values with `sortRows` before height paging,
-  even when Time is hidden. Controls and slicing belong to the consumer.
-  Close bindings receive space first; secondary hints appear only when they fit.
-  At tiny sizes cancellation remains active, with resize guidance when possible.
-  Use the displayed cancel bindings (Escape/Ctrl+C by
-  default) to close. The host wrapper handles
-  input and calls Pi's completion callback; the table owns neither input nor closing.
-  Completion restores the editor and posts a notification.
+- `/table-screen` chooses one of 24 tasks in a focused managed overlay. Configured
+  `tui.select.up/down` move by logical row, crossing pages and clamping at endpoints;
+  `pageUp/pageDown` select the destination page's first row. Configured confirm
+  chooses the visible, eligible task; cancel dismisses without choosing. Movement
+  never dispatches. Result notifications distinguish choice from cancellation.
+  Every opening starts fresh. `s` cycles original order → task ascending → task
+  descending → numeric time ascending → numeric time descending → original order,
+  preserving selected ID. Configured select actions take precedence over `s`.
+  Sorting uses full definitions even when Time is hidden. Close and choose hints
+  take priority over secondary metadata. Tiny layouts retain close/navigation and
+  resize recovery, but hidden or non-fitting targets cannot be activated.
+  Pi owns completion, disposal and editor-focus restoration.
 
 Both commands require `ctx.mode === "tui"`; `hasUI` alone would also allow RPC.
 Responsive layouts are the recommended starting point. Both examples use
@@ -278,7 +366,7 @@ effective width for column selection, measurement/paging and rendering:
 - At 80 columns and above, show Task, Status and Time.
 - Below 80 (including 60), remove Time first; retain Task and Status.
 - Below 40, remove Status too; at 40, task names and status remain visible.
-- Below 10, even the name minimum plus padding cannot fit: the widget retains the
+- Below 10 content columns (12 with the picker gutter), the name minimum plus padding cannot fit: the widget retains the
   minimum-width notice; inspection shows a resize/row-fit fallback and close access.
   Width zero renders nothing.
 
@@ -322,11 +410,14 @@ The table itself still needs no disposal hook.
 The inspection example demonstrates **paging, not scrolling or virtualization**.
 `examples/height-paging.ts` measures each candidate page, including header/frame
 costs, without splitting rows. It deliberately serves a small dataset, not large
-lists. The margin-free overlay requests `taskReadingWidth` (100 columns), clamped
-by Pi to the terminal width, and `maxHeight: "100%"`. Its visibility callback
-supplies terminal dimensions; the shared width helper derives the same effective
-width for controls, captions, paging and table rendering. Public `tui.terminal.rows`
-supplies the height budget. This is not a valid
+lists. The centered overlay requests `taskReadingWidth` (100 content columns),
+`maxHeight: "100%"`, top/bottom margins of one and left/right margins of two.
+Pi clamps it to the remaining terminal space. Two native DynamicBorder boundaries,
+a caption and one hint line consume four content lines; no nested box is added. Its visibility callback
+supplies terminal dimensions; subtract the margins before the shared width helper
+derives the same effective
+width for controls, captions, paging and table rendering. Public `tui.terminal.rows` minus vertical margins and chrome
+supplies the table height budget. The Table reserves its own gutter; do not subtract it twice. This is not a valid
 budget for ordinary custom screens or nested components. If a row cannot fit,
 inspection shows a notice; if controls consume the budget, it retains the configured
 close hint and a resize notice when space permits. At extreme widths text cannot all be
@@ -341,7 +432,9 @@ produces a close/recovery notice, not a claim of bounded paging.
 - **Small API:** favor declarative columns and bulk row updates over multiple competing state models.
 - **Safe to import:** no automatic command registration, background tasks, or UI side effects.
 
-Selection, editing, sorting controls, virtualization, and automatic chat or tool integration are outside the initial scope.
+Single-row identity and opt-in presentation are supported. Editing, multiselect,
+built-in filtering, sorting controls, virtualization and automatic chat/tool integration
+remain outside library scope.
 
 ## Development
 

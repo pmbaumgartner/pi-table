@@ -7,7 +7,7 @@ import { Table } from "../dist/index.js";
 
 const jiti = createJiti(import.meta.url);
 const { default: widgetExample } = await jiti.import("../examples/widget.ts");
-const { default: screenExample } = await jiti.import("../examples/custom-screen.ts");
+const { default: screenExample, createTaskPicker, screenTasks } = await jiti.import("../examples/custom-screen.ts");
 const { taskTheme, createTaskTable, taskTableView } = await jiti.import("../examples/task-table.ts");
 const { fitTablePages } = await jiti.import("../examples/height-paging.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
@@ -48,7 +48,7 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
   const table = createTaskTable({ header: value => { headers++; return value; } });
   const view = taskTableView(table);
   table.setRows([{
-    name: "Build the terminal table with readable wrapped task information\n第二行",
+    id: "build", name: "Build the terminal table with readable wrapped task information\n第二行",
     status: "Running late",
     seconds: 123456,
   }]);
@@ -65,7 +65,7 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
   assert.ok(narrow.every(line => visibleWidth(line) <= 40));
   assert.equal(view.render(9).map(stripTerminalSequences).join("\n"), "Needs wi…");
   assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
-  table.setRows([{ name: "New task", status: "Done", seconds: 4 }]);
+  table.setRows([{ id: "new", name: "New task", status: "Done", seconds: 4 }]);
   assert.match(view.render(40).map(stripTerminalSequences).join("\n"), /New task\s+Done/);
 });
 
@@ -122,9 +122,9 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
       { id: "time", header: "", width: 3, value: r => `${r.seconds}s` },
     ],
     rows: [
-      { name: "x\ny", status: "Queued", seconds: 0 },
-      { name: "z", status: "Running", seconds: 1 },
-      { name: "w", status: "Done", seconds: 4 },
+      { id: "xy", name: "x\ny", status: "Queued", seconds: 0 },
+      { id: "z", name: "z", status: "Running", seconds: 1 },
+      { id: "w", name: "w", status: "Done", seconds: 4 },
     ],
     theme: taskTheme(() => active), showHeader: false, padding: 0,
   });
@@ -241,181 +241,105 @@ test("height paging fits complete multiline rows and frame, isolating oversized 
   }
 });
 
-test("inspection fits host height, pages, sorts, closes and reopens", async () => {
+test("picker preserves identity across pages, sort, resize and completes once", () => {
   initTheme("dark", false);
-  const { commands } = registration(screenExample);
-  let component;
-  let complete;
-  let completions = 0;
-  let renders = 0;
-  let notifications = 0;
   const bindings = new KeybindingsManager(TUI_KEYBINDINGS, {
-    "tui.select.pageUp": "ctrl+u",
-    "tui.select.pageDown": "ctrl+d",
-    "tui.select.cancel": "ctrl+x",
+    "tui.select.up": "ctrl+u", "tui.select.down": "s",
+    "tui.select.confirm": "ctrl+y", "tui.select.cancel": "ctrl+x",
+    "tui.select.pageDown": "ctrl+d", "tui.select.pageUp": "ctrl+b",
   });
-  const terminal = { columns: 80, rows: 14 };
-  let viewport;
-  let overlayWidth;
-  const draw = (width = terminal.columns) => {
-    terminal.columns = width;
-    viewport(width, terminal.rows);
-    return component.render(width);
-  };
-  const ui = {
-    theme: plainTheme,
-    custom: (factory, options) => new Promise(resolve => {
-      assert.equal(options.overlay, true);
-      viewport = options.overlayOptions.visible;
-      overlayWidth = options.overlayOptions.width;
-      complete = () => { completions++; component.dispose(); resolve(); };
-      component = factory({ terminal, requestRender: () => renders++ }, plainTheme, bindings, complete);
-    }),
-    notify: () => notifications++,
-  };
-  const screenText = () => draw(80).map(stripTerminalSequences).join("\n");
-  const ctx = { mode: "tui", ui };
-  const open = commands.get("table-screen");
-  const pending = open("", ctx);
-  assert.equal(overlayWidth, 100, "host overlay geometry uses the shared reading cap");
-  const firstDraw = component.render(76);
-  assert.deepEqual(draw(80), firstDraw, "initial measurement already subtracts overlay insets");
-  const ordinary = draw(104);
-  assert.deepEqual(draw(200), ordinary, "wide viewport shares caption, controls and page geometry");
-  assert.ok(ordinary.every(line => visibleWidth(line) <= 100));
-  component.handleInput("\x04");
-  const secondPage = draw(104);
-  assert.match(secondPage.join("\n"), /Multiline task detail/);
-  assert.deepEqual(draw(200), secondPage, "paging and rendering agree at the capped width");
-  component.handleInput("\x15");
-  for (const width of [200, 120, 80, 60]) {
-    const lines = draw(width).map(stripTerminalSequences);
-    const header = lines.find(line => /\bStatus\b/.test(line));
-    assert.ok(header);
-    assert.equal(/\bTime\b/.test(header), width >= 84);
-    assert.ok(lines.length <= Math.max(1, terminal.rows - 2));
-    assert.ok(lines.every(line => visibleWidth(line) <= Math.min(Math.max(1, width - 4), 100)));
+  const rows = screenTasks();
+  const results = [];
+  const picker = createTaskPicker({ terminal: { columns: 80, rows: 14 }, requestRender() {} },
+    () => plainTheme, bindings, row => results.push(row), rows);
+  const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
+  assert.match(plain(), /→.*Task 01/);
+  picker.handleInput("s"); // Configured navigation outranks local sort.
+  assert.match(plain(), /task order/);
+  assert.match(plain(), /→.*Task 02/);
+  picker.handleInput("\x04");
+  assert.match(plain(), /→.*Task 07/);
+  picker.handleInput("\x15"); // Cross back by one logical row.
+  assert.match(plain(), /→.*Task 06/);
+  assert.equal(results.length, 0);
+  for (const [w, h] of [[200, 30], [80, 14], [60, 12], [20, 8], [9, 8], [80, 2]]) {
+    picker.prepareViewport(w, h);
+    assert.ok(picker.render(w).every(line => visibleWidth(line) <= Math.min(100, Math.max(1, w - 4))));
+    assert.ok(picker.render(w).length <= Math.max(1, h - 2));
   }
-  const initial = draw(80);
-  const copy = component.render(80);
-  copy.length = 0;
-  assert.deepEqual(component.render(80), initial, "render returns defensive prepared output");
-  terminal.columns = 40;
-  terminal.rows = 34;
-  assert.deepEqual(component.render(80), initial, "render alone does not change prepared viewport");
-  terminal.rows = 14;
-  assert.ok(draw(0).every(line => visibleWidth(line) <= 1));
-  const narrow = draw(40).map(stripTerminalSequences);
-  const expectedHint = "ctrl+x close  s sort: task ascending";
-  assert.equal(narrow.at(-2), stripTerminalSequences(expectedHint));
-  assert.equal(narrow.filter(line => /ctrl\+[udx]/.test(line)).length, 1, "hints stay on one row at 40 columns");
-  assert.equal(narrow.length, 11, "margins, caption, two rules and hints leave six whole task rows");
-  assert.match(narrow.at(-3), /Task 06/);
-  assert.ok(component.render(40).every(line => visibleWidth(line) <= 40));
-  draw(80);
-  assert.match(screenText(), /page 1\/4/);
-  assert.match(screenText(), /Task 01/);
-  assert.doesNotMatch(screenText(), /Task 07/);
-  assert.match(screenText(), /ctrl\+x close  s sort: task ascending  ctrl\+u previous  ctrl\+d next/);
-  component.handleInput("\x04");
-  assert.match(screenText(), /page 2\/4/);
-  assert.match(screenText(), /Multiline task detail/);
-  component.handleInput("\x15");
-  assert.match(screenText(), /page 1\/4/);
-  component.handleInput("\x04");
-  assert.match(screenText(), /page 2\/4/);
-  assert.match(screenText(), /Task 07/);
-  for (let i = 0; i < 30; i++) { component.handleInput("\x04"); screenText(); }
-  assert.match(screenText(), /page 4\/4/);
-  terminal.rows = 34;
-  assert.match(screenText(), /page 1\/1/, "resize clamps the selected page before rendering");
-  terminal.rows = 14;
-  assert.match(screenText(), /page 1\/4/);
-  component.handleInput("\x04");
-  component.handleInput("s");
-  assert.match(screenText(), /^─+\ntask ascending/);
-  assert.match(screenText(), /page 1\/4/);
-  assert.match(screenText(), /Task 01/);
-  component.handleInput("s");
-  assert.match(screenText(), /^─+\ntask descending/);
-  assert.match(screenText(), /page 1\/\d+/);
-  assert.ok(screenText().indexOf("Task 24") < screenText().indexOf("Task 23"));
-  component.handleInput("s");
-  assert.match(screenText(), /^─+\ntime ascending/);
-  assert.match(screenText(), /page 1\/\d+/);
-  assert.ok(screenText().indexOf("Task 01") < screenText().indexOf("Task 10"));
-  draw(40); // Time is hidden, but its full sorting definition remains available.
-  component.handleInput("s");
-  const hiddenTimeSort = draw(40).map(stripTerminalSequences).join("\n");
-  assert.doesNotMatch(hiddenTimeSort, /\bTime\b/);
-  assert.match(hiddenTimeSort, /^─+\ntime descending · page 1/);
-  assert.ok(hiddenTimeSort.includes("Task 23") && hiddenTimeSort.includes("Task 05"));
-  assert.ok(hiddenTimeSort.indexOf("Task 23") < hiddenTimeSort.indexOf("Task 05"));
-  assert.match(screenText(), /page 1\/\d+/);
-  assert.ok(screenText().indexOf("Task 23") < screenText().indexOf("Task 05"));
-  const sortedNames = [];
-  let previousCaption;
-  while (true) {
-    const rendered = screenText();
-    const caption = rendered.split("\n")[1];
-    if (caption === previousCaption) break;
-    previousCaption = caption;
-    sortedNames.push(...rendered.matchAll(/Task (\d{2})/g));
-    component.handleInput("\x04");
-  }
-  const expected = Array.from({ length: 24 }, (_, i) => i + 1)
-    .sort((a, b) => ((b - 1) * 7) % 31 - ((a - 1) * 7) % 31);
-  assert.deepEqual(sortedNames.map(match => Number(match[1])), expected,
-    "every page partitions the globally numeric-sorted dataset exactly once");
-  component.handleInput("s");
-  assert.match(screenText(), /page 1\/4/);
-  for (let i = 0; i < 5; i++) component.handleInput("\x15");
-  assert.match(screenText(), /page 1\/4/);
-  ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
-  component.invalidate();
-  assert.ok(draw(80)[1].includes("\x1b[32m"), "caption rebuilds from the live theme on invalidation");
-  for (const [width, height] of [[200, 12], [120, 12], [80, 12], [60, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
-    terminal.rows = height;
-    const lines = draw(width);
-    assert.ok(lines.length <= Math.max(1, height - 2));
-    assert.ok(lines.every(line => visibleWidth(line) <= Math.min(Math.max(1, width - 4), 100)));
-    if (width >= 20) assert.match(lines.map(stripTerminalSequences).join("\n"), /ctrl\+x close/);
-    if (width >= 20 && height >= 12) assert.match(lines.join("\n"), /Task 01/);
-  }
-  assert.match(screenText(), /Task 01/);
-  terminal.rows = 4;
-  assert.match(draw(80).join("\n"), /Resize to view tasks/);
-  terminal.rows = 1;
-  assert.ok(draw(1).every(line => visibleWidth(line) <= 1));
-  terminal.rows = undefined;
-  assert.match(screenText(), /host height unavailable/);
-  terminal.rows = 14;
-  draw(40);
-  ui.theme = { style: value => `\x1b[35m${value}`, fg: (_color, value) => value };
-  component.invalidate();
-  assert.ok(draw(40)[1].includes("\x1b[35m"), "narrow caption uses the replacement theme");
-  assert.ok(draw(80).some(line => line.includes("\x1b[35m")));
-  component.handleInput("\x18");
-  component.handleInput("\x18");
-  await pending;
-  assert.equal(completions, 1);
-  assert.equal(notifications, 1);
-  const renderCount = renders;
-  const closedLines = component.render(80);
-  viewport(20, 2);
-  component.invalidate();
-  assert.deepEqual(component.render(80), closedLines, "late viewport and invalidation leave disposed screen alone");
-  component.handleInput("\x04");
-  assert.equal(renders, renderCount, "closed screen ignores late input");
-  const reopened = open("", ctx);
-  assert.match(screenText(), /page 1\/4/);
-  terminal.rows = 1;
-  draw(0);
-  component.handleInput("\x18");
-  await reopened;
-  assert.equal(completions, 2);
-  await open("", { mode: "rpc", ui });
-  assert.equal(completions, 2);
+  picker.handleInput("\x19");
+  assert.equal(results.length, 0, "hidden target cannot activate");
+  picker.prepareViewport(80, 14);
+  picker.focused = false;
+  assert.match(plain(), /•.*Task 06/);
+  picker.handleInput("\x19");
+  assert.equal(results.length, 0);
+  picker.focused = true;
+  picker.handleInput("\x19");
+  picker.handleInput("\x19"); picker.handleInput("\x18");
+  assert.deepEqual(results, [rows[5]]);
+  const final = picker.render(76);
+  picker.dispose(); picker.prepareViewport(20, 2); picker.invalidate(); picker.updateRows([]);
+  assert.deepEqual(picker.render(76), final);
+});
+
+test("picker reconciles refresh/removal, sorts full definitions and navigation does not refit", t => {
+  initTheme("dark", false);
+  const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
+  const rows = screenTasks();
+  let measures = 0;
+  const table = createTaskTable();
+  const original = table.measure;
+  t.mock.method(table, "measure", (...args) => { measures++; return original(...args); });
+  const results = [];
+  const picker = createTaskPicker({ terminal: { columns: 80, rows: 14 }, requestRender() {} },
+    () => plainTheme, bindings, row => results.push(row), rows, () => true, table);
+  const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
+  const fitted = measures;
+  picker.handleInput("\x1b[B");
+  assert.equal(measures - fitted, 1, "ordinary movement measures only installed slice");
+  picker.handleInput("s"); picker.handleInput("s");
+  assert.match(plain(), /task descending/);
+  assert.match(plain(), /→.*Task 02/);
+  picker.prepareViewport(40, 14);
+  picker.handleInput("s"); picker.handleInput("s");
+  assert.match(plain(), /time descending/);
+  assert.doesNotMatch(plain(), /\bTime\b/);
+  assert.match(plain(), /→.*Task 02/);
+  const replacement = rows.map(row => ({ ...row, name: row.name + " refreshed" }));
+  picker.updateRows(replacement);
+  assert.match(plain(), /→.*Task 02 refreshed/);
+  picker.updateRows(replacement.filter(row => row.id !== rows[1].id));
+  assert.doesNotMatch(plain(), /→/);
+  picker.handleInput("\r"); assert.equal(results.length, 0);
+  picker.updateRows([]);
+  assert.match(plain(), /No tasks/); assert.doesNotMatch(plain(), /page 1\/0|choose|previous page|next page/);
+  picker.updateRows(rows);
+  assert.doesNotMatch(plain(), /→/);
+  picker.handleInput("\r"); assert.equal(results.length, 0);
+  picker.handleInput("\x1b[B");
+  assert.match(plain(), /→/);
+  picker.handleInput("\x1b"); picker.handleInput("\r");
+  assert.deepEqual(results, [undefined]);
+});
+
+test("picker blocks unavailable, missing-action and oversized targets, then recovers", () => {
+  initTheme("dark", false);
+  const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
+  const rows = [{ id: "tall", name: "line\n".repeat(20), status: "Running", seconds: 0 }];
+  const results = [];
+  let available = false;
+  const picker = createTaskPicker({ terminal: { columns: 80, rows: 14 }, requestRender() {} },
+    () => plainTheme, bindings, row => results.push(row), rows, () => available);
+  picker.handleInput("\r"); assert.equal(results.length, 0);
+  picker.prepareViewport(80, 60);
+  picker.handleInput("\r"); assert.equal(results.length, 0);
+  available = true; picker.invalidate(); picker.handleInput("\r");
+  assert.deepEqual(results, [rows[0]]);
+  const passive = createTaskPicker({ terminal: { columns: 80, rows: 60 }, requestRender() {} },
+    () => plainTheme, bindings, undefined, rows);
+  assert.doesNotMatch(passive.render(76).join("\n"), /choose/);
+  passive.handleInput("\r");
 });
 
 test("inspection reserves full default and multiple cancel hints before secondary actions", async () => {
@@ -445,4 +369,69 @@ test("inspection reserves full default and multiple cancel hints before secondar
     component.handleInput("\x1b");
     await pending;
   }
+});
+
+test("picker refreshes unselected rows and recovers from narrow or unknown geometry", () => {
+  initTheme("dark", false);
+  const rows = screenTasks();
+  const results = [];
+  let redraws = 0;
+  let theme = plainTheme;
+  const picker = createTaskPicker({ terminal: { columns: 80, rows: 14 }, requestRender() { redraws++; } },
+    () => theme, new KeybindingsManager(TUI_KEYBINDINGS), row => results.push(row), rows);
+  const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
+  const updated = rows.map((row, index) => index === 1 ? { ...row, name: "Updated second task" } : row);
+  picker.updateRows(updated); // Selected ID, object and index are unchanged.
+  assert.equal(redraws, 1);
+  assert.match(plain(), /Updated second task/);
+  assert.match(plain(), /→.*Task 01/);
+  picker.handleInput("\x1b[5~"); // Previous page clamps without changing the target.
+  assert.match(plain(), /→.*Task 01/);
+  picker.prepareViewport(9, 14);
+  picker.handleInput("\r");
+  assert.equal(results.length, 0, "too-narrow target cannot activate even with enough height");
+  picker.prepareViewport(80, undefined);
+  assert.match(plain(), /host height unavailable/);
+  picker.handleInput("\r");
+  assert.equal(results.length, 0);
+  picker.prepareViewport(80, 14);
+  theme = { style: value => `\x1b[32m${value}\x1b[39m`, fg: (_role, value) => `\x1b[32m${value}\x1b[39m` };
+  picker.invalidate();
+  assert.ok(picker.render(76).some(line => line.includes("\x1b[32m")));
+  picker.focused = false;
+  assert.match(plain(), /•.*Task 01/);
+  theme = plainTheme;
+  picker.invalidate();
+  assert.ok(picker.render(76).every(line => !line.includes("\x1b[32m")));
+  picker.focused = true;
+  picker.handleInput("\r");
+  assert.deepEqual(results, [rows[0]], "recovery preserves the original target");
+});
+
+test("picker command distinguishes chosen task from cancellation and reopens fresh", async () => {
+  initTheme("dark", false);
+  const open = registration(screenExample).commands.get("table-screen");
+  let component;
+  let completions = 0;
+  const notifications = [];
+  const ctx = { mode: "tui", ui: {
+    theme: plainTheme,
+    notify: message => notifications.push(message),
+    custom: factory => new Promise(resolve => {
+      component = factory({ terminal: { columns: 80, rows: 14 }, requestRender() {} },
+        plainTheme, new KeybindingsManager(TUI_KEYBINDINGS), result => {
+          completions++; component.dispose(); resolve(result);
+        });
+    }),
+  } };
+  const first = open("", ctx);
+  component.handleInput("\x1b[B"); component.handleInput("\r"); component.handleInput("\r");
+  await first;
+  assert.deepEqual(notifications, ["Chose Task 02"]);
+  const second = open("", ctx);
+  assert.match(component.render(76).map(stripTerminalSequences).join("\n"), /→.*Task 01/);
+  component.handleInput("\x1b"); component.handleInput("\r");
+  await second;
+  assert.equal(completions, 2);
+  assert.deepEqual(notifications, ["Chose Task 02", "Task picker cancelled"]);
 });

@@ -3,14 +3,16 @@ import type { Component } from "@earendil-works/pi-tui";
 import type { TableColumn, TableTheme } from "@local/pi-table";
 import { Table } from "@local/pi-table";
 
-export type Task = { name: string; status: string; seconds: number };
+export type Task = { id: string; name: string; status: string; seconds: number };
 
 /** Read the active theme at render time; host invalidation clears cached ANSI. */
 export function taskTheme(theme: () => Theme): TableTheme<Task> {
   return {
     header: text => theme().style(text, { bold: true }),
     border: text => theme().fg("border", text),
-    cell: (text, { row, columnId }) => {
+    selectionMarker: (text, { focused }) => theme().fg(focused ? "accent" : "muted", text),
+    cell: (text, { row, columnId, selected, selectionFocused }) => {
+      if (columnId === "name" && selected && selectionFocused) return theme().fg("accent", text);
       // Domain-specific emphasis belongs to the consumer, not the table.
       if (columnId !== "status") return text;
       const active = theme();
@@ -29,7 +31,7 @@ export function liveTasks(tick: number): Task[] {
   const elapsed = tick % 12;
   return ["Build", "Tests"].map((name, index) => {
     const seconds = Math.max(0, Math.min(4, elapsed - index * 4));
-    return { name, status: elapsed < index * 4 ? "Queued" : seconds < 4 ? "Running" : "Done", seconds };
+    return { id: name.toLowerCase(), name, status: elapsed < index * 4 ? "Queued" : seconds < 4 ? "Running" : "Done", seconds };
   });
 }
 
