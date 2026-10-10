@@ -139,14 +139,32 @@ test("uncapped fractional grow weights share surplus with column-order ties", ()
 test("invalid configuration rejects eagerly and failed setColumns is atomic", () => {
   const invalid = [{ width: 0 }, { width: 1.5 }, { width: Infinity }, { width: 2, grow: 0 }, { width: 2, minWidth: 1 }, { width: 2, maxWidth: 3 }, { minWidth: 0 }, { maxWidth: 0 }, { minWidth: 3, maxWidth: 2 }, { grow: -1 }, { grow: NaN }, { grow: Infinity }, { maxWidth: Number.MAX_SAFE_INTEGER + 1 }];
   const table = new Table({ columns: [auto("a")], rows: [], emptyText: "", padding: 0 });
+  const diagnostic = config => error => {
+    assert.ok(error instanceof RangeError);
+    assert.ok(error.message.includes("offending-column"));
+    for (const option of Object.keys(config)) assert.ok(error.message.includes(option));
+    return true;
+  };
   for (const config of invalid) {
-    assert.throws(() => new Table({ columns: [auto("a", config)], rows: [], emptyText: "" }), RangeError);
-    assert.throws(() => table.setColumns([auto("a", config)]), RangeError);
+    const columns = [auto("valid-column"), auto("offending-column", config)];
+    assert.throws(() => new Table({ columns, rows: [], emptyText: "" }), diagnostic(config));
+    assert.throws(() => table.setColumns(columns), diagnostic(config));
+    assert.throws(() => table.setOptions({ columns, rows: [] }), diagnostic(config));
     assert.deepEqual(table.render(10), ["a"]);
   }
-  assert.throws(() => table.setColumns([auto("a"), auto("a")]), RangeError);
-  for (const padding of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => new Table({ columns: [], rows: [], emptyText: "", padding }), RangeError);
-  for (const width of [-1, 0.5, Infinity]) assert.throws(() => table.render(width), RangeError);
+  const duplicates = [auto("valid-column"), auto("offending-column"), auto("offending-column")];
+  assert.throws(() => new Table({ columns: duplicates, rows: [] }), diagnostic({ id: true }));
+  assert.throws(() => table.setColumns(duplicates), diagnostic({ id: true }));
+  assert.throws(() => table.setOptions({ columns: duplicates, rows: [] }), diagnostic({ id: true }));
+  assert.deepEqual(table.render(11), ["a"]);
+  const globalDiagnostic = option => error => {
+    assert.ok(error instanceof RangeError);
+    assert.ok(error.message.toLowerCase().includes(option));
+    assert.ok(!error.message.toLowerCase().includes("column"));
+    return true;
+  };
+  for (const padding of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => new Table({ columns: [], rows: [], emptyText: "", padding }), globalDiagnostic("padding"));
+  for (const width of [-1, 0.5, Infinity]) assert.throws(() => table.render(width), globalDiagnostic("width"));
 });
 
 test("impossible minima report exact required width without calling accessors", () => {

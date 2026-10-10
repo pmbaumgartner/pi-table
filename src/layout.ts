@@ -13,21 +13,22 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
   }
   const ids = new Set<string>();
   for (const column of options.columns) {
-    if (ids.has(column.id)) throw new RangeError("Table column IDs must be unique.");
+    if (ids.has(column.id)) throw new RangeError(`Column "${column.id}" id must be unique.`);
     ids.add(column.id);
+    const context = `Column "${column.id}"`;
     if (column.width !== undefined) {
-      positive(column.width, "width");
+      positive(column.width, `${context} width`);
       if (column.minWidth !== undefined || column.maxWidth !== undefined || column.grow !== undefined) {
-        throw new RangeError("Fixed width excludes minWidth, maxWidth and grow.");
+        throw new RangeError(`${context} fixed width excludes minWidth, maxWidth and grow.`);
       }
     } else {
-      positive(column.minWidth ?? 1, "minWidth");
-      if (column.maxWidth !== undefined) positive(column.maxWidth, "maxWidth");
+      positive(column.minWidth ?? 1, `${context} minWidth`);
+      if (column.maxWidth !== undefined) positive(column.maxWidth, `${context} maxWidth`);
       if ((column.minWidth ?? 1) > (column.maxWidth ?? Number.MAX_SAFE_INTEGER)) {
-        throw new RangeError("minWidth must not exceed maxWidth.");
+        throw new RangeError(`${context} minWidth must not exceed maxWidth.`);
       }
       if (!Number.isFinite(column.grow ?? 1) || (column.grow ?? 1) < 0) {
-        throw new RangeError("grow must be finite and nonnegative.");
+        throw new RangeError(`${context} grow must be finite and nonnegative.`);
       }
     }
   }
