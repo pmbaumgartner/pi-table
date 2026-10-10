@@ -25,6 +25,9 @@ export function createTaskPicker(
   initialRows: readonly Task[] = screenTasks(), available: (task: Task) => boolean = () => true,
   table = createTaskTable(theme),
 ) {
+  // Both tables share sizing and live theme configuration; only present writes the display.
+  const probe = createTaskTable(theme);
+  probe.setSelection({ rowIndex: null, focused: true }); // Reserve the same gutter as the displayed slice.
   const selection = new RowSelection({ rows: initialRows, getRowId: (row: Task) => row.id });
   let rows = initialRows;
   let ordered = initialRows;
@@ -86,10 +89,11 @@ export function createTaskPicker(
     lines = [...boundary.render(width), truncateToWidth(caption, width), ...body, controls, ...boundary.render(width)];
   };
   const refit = () => {
-    table.setColumns(taskColumns(width));
-    table.setSelection({ rowIndex: null, focused }); // Gutter participates in every candidate.
-    pages = fitTablePages(table, ordered, width, Number.isSafeInteger(height) ? Math.max(0, height - screenChromeHeight) : 0);
-    present(); // Candidate measurements leave rows changed: restore slice and local selection.
+    const columns = taskColumns(width);
+    table.setColumns(columns);
+    probe.setColumns(columns);
+    pages = fitTablePages(probe, ordered, width, Number.isSafeInteger(height) ? Math.max(0, height - screenChromeHeight) : 0);
+    present();
   };
   const updateRows = (next: readonly Task[]) => {
     if (closed) return;

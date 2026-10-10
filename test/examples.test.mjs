@@ -8,7 +8,7 @@ import { Table } from "../dist/index.js";
 const jiti = createJiti(import.meta.url);
 const { default: widgetExample } = await jiti.import("../examples/widget.ts");
 const { default: screenExample, createTaskPicker, screenTasks } = await jiti.import("../examples/custom-screen.ts");
-const { taskTheme, createTaskTable, taskTableView } = await jiti.import("../examples/task-table.ts");
+const { taskTheme, createTaskTable, taskTableView, taskColumns } = await jiti.import("../examples/task-table.ts");
 const { fitTablePages } = await jiti.import("../examples/height-paging.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
@@ -241,6 +241,49 @@ test("height paging fits complete multiline rows and frame, isolating oversized 
   }
 });
 
+test("picker refits with isolated probes matching displayed layout across breakpoints", t => {
+  initTheme("dark", false);
+  const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
+  const rows = screenTasks().map(row => ({ ...row,
+    name: `${row.name} with a longer wrapping description`,
+  }));
+  const table = createTaskTable(() => plainTheme);
+  const rowWrites = [], selectionWrites = [];
+  const setRows = table.setRows.bind(table), setSelection = table.setSelection.bind(table);
+  t.mock.method(table, "setRows", next => { rowWrites.push(next); setRows(next); });
+  t.mock.method(table, "setSelection", next => { selectionWrites.push(next); setSelection(next); });
+  const picker = createTaskPicker({ terminal: { columns: 84, rows: 14 }, requestRender() {} },
+    () => plainTheme, bindings, () => {}, rows, () => true, table);
+  const oracle = createTaskTable(() => plainTheme);
+  oracle.setSelection({ rowIndex: null, focused: true });
+  for (const width of [80, 79, 40, 39, 20, 9, 40, 80, 100]) {
+    rowWrites.length = 0; selectionWrites.length = 0;
+    // Changing height also forces the initial-width iteration to refit.
+    picker.prepareViewport(width + 4, 15);
+    oracle.setColumns(taskColumns(width));
+    const pages = fitTablePages(oracle, rows, width, 9);
+    const first = pages[0];
+    assert.deepEqual(rowWrites, [rows.slice(first.start, first.end)],
+      `only the presented slice is installed at width ${width}`);
+    assert.deepEqual(selectionWrites, [{ rowIndex: 0, focused: true }],
+      "fitting never clears the displayed selection");
+    oracle.setRows(rows.slice(first.start, first.end));
+    oracle.setSelection({ rowIndex: 0, focused: true });
+    assert.deepEqual(table.render(width), oracle.render(width), "same exact layout with selection gutter");
+    const rendered = picker.render(width).map(stripTerminalSequences).join("\n");
+    if (width >= 40) assert.match(rendered, new RegExp(`page 1/${pages.length}\\b`));
+    assert.ok(picker.render(width).length <= 13);
+  }
+  rowWrites.length = 0; selectionWrites.length = 0;
+  picker.updateRows(rows.map(row => ({ ...row, name: row.name + " refreshed" })));
+  assert.equal(rowWrites.length, 1, "refresh installs only the presented slice");
+  assert.deepEqual(selectionWrites, [{ rowIndex: 0, focused: true }]);
+  rowWrites.length = 0; selectionWrites.length = 0;
+  picker.handleInput("s");
+  assert.equal(rowWrites.length, 1, "sorting installs only the presented slice");
+  assert.deepEqual(selectionWrites, [{ rowIndex: 0, focused: true }]);
+});
+
 test("picker preserves identity across pages, sort, resize and completes once", () => {
   initTheme("dark", false);
   const bindings = new KeybindingsManager(TUI_KEYBINDINGS, {
@@ -291,13 +334,25 @@ test("picker reconciles refresh/removal, sorts full definitions and navigation d
   const table = createTaskTable();
   const original = table.measure;
   t.mock.method(table, "measure", (...args) => { measures++; return original(...args); });
+  let candidateWrites = 0;
+  const setRows = table.constructor.prototype.setRows;
+  t.mock.method(table.constructor.prototype, "setRows", function(next) {
+    if (this !== table) candidateWrites++;
+    return setRows.call(this, next);
+  });
   const results = [];
   const picker = createTaskPicker({ terminal: { columns: 80, rows: 14 }, requestRender() {} },
     () => plainTheme, bindings, row => results.push(row), rows, () => true, table);
   const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
-  const fitted = measures;
+  const fitted = measures, candidates = candidateWrites;
+  assert.ok(candidates > 0, "initial fitting measures candidates on a separate table");
   picker.handleInput("\x1b[B");
   assert.equal(measures - fitted, 1, "ordinary movement measures only installed slice");
+  assert.equal(candidateWrites, candidates, "ordinary navigation does not refit the probe");
+  picker.handleInput("\x1b[6~");
+  assert.equal(candidateWrites, candidates, "page navigation does not refit the probe");
+  picker.handleInput("\x1b[5~"); picker.handleInput("\x1b[B");
+  assert.equal(candidateWrites, candidates, "return navigation does not refit the probe");
   picker.handleInput("s"); picker.handleInput("s");
   assert.match(plain(), /task descending/);
   assert.match(plain(), /→.*Task 02/);
