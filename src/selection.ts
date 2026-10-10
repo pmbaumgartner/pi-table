@@ -24,8 +24,10 @@ export class RowSelection<Row> {
    */
   setRows(rows: readonly Row[]): void {
     const replacement = this.snapshotRows(rows);
-    const current = this.selected === null ? null
-      : replacement.find(row => row.id === this.selected?.id) ?? null;
+    const current =
+      this.selected === null
+        ? null
+        : (replacement.find(row => row.id === this.selected?.id) ?? null);
     this.rows = replacement;
     this.commit(current, "rows");
   }
@@ -40,10 +42,18 @@ export class RowSelection<Row> {
   /** Clamp at endpoints; unselected next/previous enters at first/last. Empty is a no-op. */
   move(direction: "previous" | "next"): void {
     if (this.rows.length === 0) return;
-    const index = this.selected === null
-      ? direction === "next" ? 0 : this.rows.length - 1
-      : Math.max(0, Math.min(this.rows.length - 1,
-        this.selected.rowIndex + (direction === "next" ? 1 : -1)));
+    const index =
+      this.selected === null
+        ? direction === "next"
+          ? 0
+          : this.rows.length - 1
+        : Math.max(
+            0,
+            Math.min(
+              this.rows.length - 1,
+              this.selected.rowIndex + (direction === "next" ? 1 : -1),
+            ),
+          );
     this.commit(this.rows[index]!, "navigation");
   }
 
@@ -70,10 +80,17 @@ export class RowSelection<Row> {
     });
   }
 
-  private commit(current: SelectedRow<Row> | null, reason: RowSelectionChange<Row>["reason"]): void {
+  private commit(
+    current: SelectedRow<Row> | null,
+    reason: RowSelectionChange<Row>["reason"],
+  ): void {
     const previous = this.selected;
-    if (previous?.id === current?.id && Object.is(previous?.row, current?.row)
-      && previous?.rowIndex === current?.rowIndex) return;
+    if (
+      previous?.id === current?.id &&
+      Object.is(previous?.row, current?.row) &&
+      previous?.rowIndex === current?.rowIndex
+    )
+      return;
     this.selected = current;
     this.onSelectionChange?.({
       previous: previous === null ? null : { ...previous },

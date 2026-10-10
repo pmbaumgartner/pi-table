@@ -11,7 +11,10 @@ export interface TablePage {
  * Mutates an example-local probe table, never the displayed table.
  */
 export function fitTablePages<Row>(
-  probe: Table<Row>, rows: readonly Row[], width: number, height: number,
+  probe: Table<Row>,
+  rows: readonly Row[],
+  width: number,
+  height: number,
 ): TablePage[] {
   const pages: TablePage[] = [];
   for (let start = 0; start < rows.length;) {

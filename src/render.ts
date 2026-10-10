@@ -1,4 +1,9 @@
-import { sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import {
+  sliceByColumn,
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { allocateWidths, requiredWidth, validateOptions } from "./layout.js";
 import { normalizeCellText } from "./cell-text.js";
 import type { TableMeasurement, TableOptions } from "./types.js";
@@ -9,7 +14,8 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 // Replace only such indivisible glyphs with "?", retaining all later text.
 function wrapLine(text: string, width: number): string[] {
   const representable = Array.from(graphemes.segment(text), ({ segment }) =>
-    visibleWidth(segment) > width ? "?" : segment).join("");
+    visibleWidth(segment) > width ? "?" : segment,
+  ).join("");
   return wrapTextWithAnsi(representable, width);
 }
 
@@ -23,11 +29,19 @@ export function renderTable<Row>(
   options: TableOptions<Row>,
   width: number,
 ): { lines: string[]; measurement: TableMeasurement } {
-  const measurement: TableMeasurement = { height: 0, headerHeight: 0, frameHeight: 0, rows: [], status: "ready" };
+  const measurement: TableMeasurement = {
+    height: 0,
+    headerHeight: 0,
+    frameHeight: 0,
+    rows: [],
+    status: "ready",
+  };
   const result = (lines: string[]) => {
     measurement.height = lines.length;
-    measurement.frameHeight = lines.length - measurement.headerHeight
-      - measurement.rows.reduce((sum, row) => sum + row.end - row.start, 0);
+    measurement.frameHeight =
+      lines.length -
+      measurement.headerHeight -
+      measurement.rows.reduce((sum, row) => sum + row.end - row.start, 0);
     return { lines, measurement };
   };
   if (!Number.isSafeInteger(width) || width < 0) {
@@ -41,9 +55,26 @@ export function renderTable<Row>(
   const gutterWidth = options.selection === undefined ? 0 : 2;
   const padding = options.padding ?? 1;
   const border = options.border ?? "none";
-  const glyphs = border === "none" ? undefined : border === "ascii"
-    ? { horizontal: "-", vertical: "|", top: ["+", "+", "+"], middle: ["+", "+", "+"], bottom: ["+", "+", "+"], up: "+" }
-    : { horizontal: "─", vertical: "│", top: border === "rounded" ? ["╭", "┬", "╮"] : ["┌", "┬", "┐"], middle: ["├", "┼", "┤"], bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"], up: "┴" };
+  const glyphs =
+    border === "none"
+      ? undefined
+      : border === "ascii"
+        ? {
+            horizontal: "-",
+            vertical: "|",
+            top: ["+", "+", "+"],
+            middle: ["+", "+", "+"],
+            bottom: ["+", "+", "+"],
+            up: "+",
+          }
+        : {
+            horizontal: "─",
+            vertical: "│",
+            top: border === "rounded" ? ["╭", "┬", "╮"] : ["┌", "┬", "┐"],
+            middle: ["├", "┼", "┤"],
+            bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"],
+            up: "┴",
+          };
   const decoration = glyphs ? options.columns.length + 1 : 0;
   const required = requiredWidth(options.columns, padding, decoration + gutterWidth);
   if (required > BigInt(width)) {
@@ -52,62 +83,96 @@ export function renderTable<Row>(
   }
 
   const natural = options.columns.map(() => 1);
-  const measure = (values: readonly string[]): string[][] => values.map((value, i) => {
-    const lines = value.split("\n");
-    for (const line of lines) natural[i] = Math.max(natural[i]!, visibleWidth(line));
-    return lines;
-  });
-  const header = options.showHeader !== false
-    ? measure(options.columns.map(c => normalizeCellText(c.header))) : undefined;
+  const measure = (values: readonly string[]): string[][] =>
+    values.map((value, i) => {
+      const lines = value.split("\n");
+      for (const line of lines) natural[i] = Math.max(natural[i]!, visibleWidth(line));
+      return lines;
+    });
+  const header =
+    options.showHeader !== false
+      ? measure(options.columns.map(c => normalizeCellText(c.header)))
+      : undefined;
   const rows: string[][][] = [];
-  for (const row of options.rows) rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
-  const paddingOverhead = Number(requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0));
+  for (const row of options.rows)
+    rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
+  const paddingOverhead = Number(
+    requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0),
+  );
   const contentBudget = width - gutterWidth - paddingOverhead - decoration;
-  const message = options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
+  const message =
+    options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
   const messageLines = message === "" ? [] : message.split("\n");
-  const messageWidth = messageLines.reduce((maximum, line) => Math.max(maximum, visibleWidth(line)), 0);
+  const messageWidth = messageLines.reduce(
+    (maximum, line) => Math.max(maximum, visibleWidth(line)),
+    0,
+  );
   const spanOverhead = paddingOverhead + (glyphs ? options.columns.length - 1 : 0);
-  const widths = allocateWidths(options.columns, natural, contentBudget, options.expand ?? false,
-    Math.max(0, messageWidth + padding - spanOverhead));
-  const interiorWidth = widths.reduce((sum, value) => sum + value + 2 * padding, 0)
-    + (glyphs ? widths.length - 1 : 0);
+  const widths = allocateWidths(
+    options.columns,
+    natural,
+    contentBudget,
+    options.expand ?? false,
+    Math.max(0, messageWidth + padding - spanOverhead),
+  );
+  const interiorWidth =
+    widths.reduce((sum, value) => sum + value + 2 * padding, 0) + (glyphs ? widths.length - 1 : 0);
   if (!header && rows.length === 0 && message === "") return result([]);
 
-  const styleBorder = (text: string): string => text && options.theme?.border
-    ? options.theme.border(text) : text;
+  const styleBorder = (text: string): string =>
+    text && options.theme?.border ? options.theme.border(text) : text;
   const vertical = styleBorder(glyphs?.vertical ?? "");
   const edge = " ".repeat(padding);
   const output: string[] = [];
   const markers = new Map<number, string>();
   const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
-    if (!glyphs) { output.push(styleBorder("─".repeat(interiorWidth))); return; }
+    if (!glyphs) {
+      output.push(styleBorder("─".repeat(interiorWidth)));
+      return;
+    }
     const [left, join, right] = glyphs[kind];
     const segments = spanning ? [interiorWidth] : widths.map(w => w + 2 * padding);
-    output.push(styleBorder(left + segments.map(w => glyphs.horizontal.repeat(w)).join(toSpan ? glyphs.up : join) + right));
+    output.push(
+      styleBorder(
+        left +
+          segments.map(w => glyphs.horizontal.repeat(w)).join(toSpan ? glyphs.up : join) +
+          right,
+      ),
+    );
   };
   if (glyphs) rule("top", !header && rows.length === 0);
   const appendRow = (
     row: readonly string[][],
     decorate: (segment: string, columnId: string) => string | undefined,
   ): void => {
-    const cells = row.map((lines, i) => lines.flatMap(line =>
-      options.columns[i]!.overflow === "ellipsis"
-        ? [ellipsize(line, widths[i]!)]
-        : wrapLine(line, widths[i]!)));
+    const cells = row.map((lines, i) =>
+      lines.flatMap(line =>
+        options.columns[i]!.overflow === "ellipsis"
+          ? [ellipsize(line, widths[i]!)]
+          : wrapLine(line, widths[i]!),
+      ),
+    );
     const height = cells.reduce((maximum, cell) => Math.max(maximum, cell.length), 1);
     for (let lineIndex = 0; lineIndex < height; lineIndex++) {
-      output.push(vertical + cells.map((cell, columnIndex) => {
-        const contentWidth = widths[columnIndex]!;
-        const text = sliceByColumn(cell[lineIndex] ?? "", 0, contentWidth, true);
-        const extra = contentWidth - visibleWidth(text);
-        const align = options.columns[columnIndex]!.align;
-        const left = align === "right" ? extra : align === "center" ? Math.floor(extra / 2) : 0;
-        const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
-        const segment = edge + aligned + edge;
-        const columnId = options.columns[columnIndex]!.id;
-        const styled = decorate(segment, columnId);
-        return styled ?? segment;
-      }).join(vertical) + vertical);
+      output.push(
+        vertical +
+          cells
+            .map((cell, columnIndex) => {
+              const contentWidth = widths[columnIndex]!;
+              const text = sliceByColumn(cell[lineIndex] ?? "", 0, contentWidth, true);
+              const extra = contentWidth - visibleWidth(text);
+              const align = options.columns[columnIndex]!.align;
+              const left =
+                align === "right" ? extra : align === "center" ? Math.floor(extra / 2) : 0;
+              const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
+              const segment = edge + aligned + edge;
+              const columnId = options.columns[columnIndex]!.id;
+              const styled = decorate(segment, columnId);
+              return styled ?? segment;
+            })
+            .join(vertical) +
+          vertical,
+      );
     }
   };
 
@@ -124,15 +189,26 @@ export function renderTable<Row>(
     const selected = options.selection?.rowIndex === rowIndex;
     const selectionFocused = selected && options.selection!.focused;
     if (selected) {
-      const marker = border === "ascii" ? (selectionFocused ? "> " : "* ")
-        : (selectionFocused ? "→ " : "• ");
-      markers.set(start, options.theme?.selectionMarker?.(marker, {
-        row, rowIndex, focused: selectionFocused,
-      }) ?? marker);
+      const marker =
+        border === "ascii" ? (selectionFocused ? "> " : "* ") : selectionFocused ? "→ " : "• ";
+      markers.set(
+        start,
+        options.theme?.selectionMarker?.(marker, {
+          row,
+          rowIndex,
+          focused: selectionFocused,
+        }) ?? marker,
+      );
     }
-    appendRow(cells, (segment, columnId) => options.theme?.cell?.(segment, {
-      row, rowIndex, columnId, selected, selectionFocused,
-    }));
+    appendRow(cells, (segment, columnId) =>
+      options.theme?.cell?.(segment, {
+        row,
+        rowIndex,
+        columnId,
+        selected,
+        selectionFocused,
+      }),
+    );
     measurement.rows.push({ start, end: output.length });
   }
   if (message !== "") {
@@ -147,11 +223,13 @@ export function renderTable<Row>(
   if (glyphs) rule("bottom", message !== "" || (!header && rows.length === 0));
   // Grapheme boundaries can change when cells meet padding or neighboring cells.
   // Measuring fragments alone is therefore not enough to guarantee the host bound.
-  return result(output.map((content, index) => {
-    const line = (gutterWidth ? markers.get(index) ?? "  " : "") + content;
-    if (visibleWidth(line) <= width) return line;
-    // Clipping can discard decorators' closing codes. Keep this exceptional
-    // line literal rather than leaking attributes or resetting a parent background.
-    return sliceByColumn(normalizeCellText(line), 0, width, true);
-  }));
+  return result(
+    output.map((content, index) => {
+      const line = (gutterWidth ? (markers.get(index) ?? "  ") : "") + content;
+      if (visibleWidth(line) <= width) return line;
+      // Clipping can discard decorators' closing codes. Keep this exceptional
+      // line literal rather than leaking attributes or resetting a parent background.
+      return sliceByColumn(normalizeCellText(line), 0, width, true);
+    }),
+  );
 }

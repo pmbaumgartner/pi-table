@@ -17,10 +17,14 @@ export function taskTheme(theme: () => Theme): TableTheme<Task> {
       if (columnId !== "status") return text;
       const active = theme();
       switch (row.status) {
-        case "Queued": return active.fg("muted", text);
-        case "Running": return active.style(text, { bold: true });
-        case "Done": return active.fg("success", text);
-        default: return text;
+        case "Queued":
+          return active.fg("muted", text);
+        case "Running":
+          return active.style(text, { bold: true });
+        case "Done":
+          return active.fg("success", text);
+        default:
+          return text;
       }
     },
   };
@@ -31,14 +35,33 @@ export function liveTasks(tick: number): Task[] {
   const elapsed = tick % 12;
   return ["Build", "Tests"].map((name, index) => {
     const seconds = Math.max(0, Math.min(4, elapsed - index * 4));
-    return { id: name.toLowerCase(), name, status: elapsed < index * 4 ? "Queued" : seconds < 4 ? "Running" : "Done", seconds };
+    return {
+      id: name.toLowerCase(),
+      name,
+      status: elapsed < index * 4 ? "Queued" : seconds < 4 ? "Running" : "Done",
+      seconds,
+    };
   });
 }
 
 export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
-  { id: "name", header: "Task", value: row => row.name, compare: (a, b) => a.name.localeCompare(b.name), minWidth: 8 },
+  {
+    id: "name",
+    header: "Task",
+    value: row => row.name,
+    compare: (a, b) => a.name.localeCompare(b.name),
+    minWidth: 8,
+  },
   { id: "status", header: "Status", value: row => row.status, width: 7, overflow: "ellipsis" },
-  { id: "time", header: "Time", value: row => `${row.seconds}s`, compare: (a, b) => a.seconds - b.seconds, width: 4, align: "right", overflow: "ellipsis" },
+  {
+    id: "time",
+    header: "Time",
+    value: row => `${row.seconds}s`,
+    compare: (a, b) => a.seconds - b.seconds,
+    width: 4,
+    align: "right",
+    overflow: "ellipsis",
+  },
 ];
 const primaryColumns = taskColumnDefinitions.slice(0, 2);
 const nameColumn = taskColumnDefinitions.slice(0, 1);
@@ -57,7 +80,7 @@ export function taskColumns(width: number): readonly TableColumn<Task>[] {
 /** Shared responsive fixture; the core still enforces every supplied minimum. */
 export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table<Task> {
   return new Table<Task>({
-    theme: typeof theme === "function" ? taskTheme(theme) : theme ?? {},
+    theme: typeof theme === "function" ? taskTheme(theme) : (theme ?? {}),
     columns: taskColumnDefinitions,
     expand: true,
     rows: liveTasks(0),

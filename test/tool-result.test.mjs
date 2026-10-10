@@ -2,9 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-const { default: extension, todoResultView } = await createJiti(import.meta.url).import("../examples/tool-result.ts");
+const { default: extension, todoResultView } = await createJiti(import.meta.url).import(
+  "../examples/tool-result.ts",
+);
 const theme = { fg: (_token, text) => text };
-const todos = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, text: `Unique${i} full\nvalue ${"界".repeat(100)}`, done: i < 3 }));
+const todos = Array.from({ length: 8 }, (_, i) => ({
+  id: i + 1,
+  text: `Unique${i} full\nvalue ${"界".repeat(100)}`,
+  done: i < 3,
+}));
 const details = { action: "list", todos };
 const plain = (view, width = 80) => view.render(width).map(stripTerminalSequences).join("\n");
 
@@ -35,10 +41,12 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
 
 test("expanded preview reuses layouts and switches columns only at responsive breakpoints", () => {
   let tableThemeCalls = 0;
-  const countingTheme = { fg: (token, text) => {
-    if (token === "muted" || token === "toolOutput") tableThemeCalls++;
-    return text;
-  } };
+  const countingTheme = {
+    fg: (token, text) => {
+      if (token === "muted" || token === "toolOutput") tableThemeCalls++;
+      return text;
+    },
+  };
   const view = todoResultView(details, true, false, false, "c", countingTheme, "");
   for (const width of [80, 70, 60, 59, 30, 20, 19, 12, 60, 80, 120]) {
     const before = tableThemeCalls;
@@ -60,11 +68,36 @@ test("expanded preview reuses layouts and switches columns only at responsive br
 
 test("partial, failed, unavailable and empty states are honest; invalidation refreshes theme", () => {
   assert.match(plain(todoResultView(details, true, true, false, "c", theme, "")), /Updating/);
-  assert.match(plain(todoResultView(details, true, true, false, "c", theme, "")), /after final result/);
-  assert.match(plain(todoResultView(undefined, true, false, true, "c", theme, "Execution failed")), /Failed.*counts unavailable/);
-  assert.match(plain(todoResultView(undefined, true, false, true, "c", theme, "Execution failed")), /Execution failed/);
-  assert.match(plain(todoResultView({ action: "list", todos: [], error: "Denied" }, true, false, false, "c", theme, "")), /Denied/);
-  assert.match(plain(todoResultView({ action: "list", todos: [] }, true, false, false, "c", theme, "")), /No todos/);
+  assert.match(
+    plain(todoResultView(details, true, true, false, "c", theme, "")),
+    /after final result/,
+  );
+  assert.match(
+    plain(todoResultView(undefined, true, false, true, "c", theme, "Execution failed")),
+    /Failed.*counts unavailable/,
+  );
+  assert.match(
+    plain(todoResultView(undefined, true, false, true, "c", theme, "Execution failed")),
+    /Execution failed/,
+  );
+  assert.match(
+    plain(
+      todoResultView(
+        { action: "list", todos: [], error: "Denied" },
+        true,
+        false,
+        false,
+        "c",
+        theme,
+        "",
+      ),
+    ),
+    /Denied/,
+  );
+  assert.match(
+    plain(todoResultView({ action: "list", todos: [] }, true, false, false, "c", theme, "")),
+    /No todos/,
+  );
   let color = "\x1b[31m";
   const activeTheme = { fg: (_token, text) => `${color}${text}\x1b[39m` };
   const view = todoResultView(details, true, false, false, "c", activeTheme, "");
@@ -81,20 +114,50 @@ test("partial, failed, unavailable and empty states are honest; invalidation ref
 
 test("registered renderer and detail command validate optional result errors", async () => {
   let resolve, command;
-  extension({ registerToolRenderer: fn => { resolve = fn; }, registerCommand: (_name, definition) => { command = definition; } });
+  extension({
+    registerToolRenderer: fn => {
+      resolve = fn;
+    },
+    registerCommand: (_name, definition) => {
+      command = definition;
+    },
+  });
   const renderer = resolve("todo", () => undefined);
   const malformed = { action: "list", todos: [], error: 42 };
-  const render = d => plain(renderer.renderResult({ details: d, content: [{ type: "text", text: "Unstructured fallback" }] },
-    { expanded: true, isPartial: false }, theme, { args: { action: "list" }, isError: false, toolCallId: "c" }));
+  const render = d =>
+    plain(
+      renderer.renderResult(
+        { details: d, content: [{ type: "text", text: "Unstructured fallback" }] },
+        { expanded: true, isPartial: false },
+        theme,
+        { args: { action: "list" }, isError: false, toolCallId: "c" },
+      ),
+    );
   const output = render(malformed);
   assert.match(output, /counts unavailable/);
   assert.match(output, /Unstructured fallback/);
   assert.doesNotMatch(output, /No todos/);
 
   let seen;
-  const ctx = { hasUI: true, sessionManager: { getBranch: () => [
-    { type: "message", message: { role: "toolResult", toolName: "todo", toolCallId: "c", details: malformed } },
-  ] }, ui: { editor: async (_title, prefill) => { seen = JSON.parse(prefill); }, notify: () => { seen = "not found"; } } };
+  const ctx = {
+    hasUI: true,
+    sessionManager: {
+      getBranch: () => [
+        {
+          type: "message",
+          message: { role: "toolResult", toolName: "todo", toolCallId: "c", details: malformed },
+        },
+      ],
+    },
+    ui: {
+      editor: async (_title, prefill) => {
+        seen = JSON.parse(prefill);
+      },
+      notify: () => {
+        seen = "not found";
+      },
+    },
+  };
   await command.handler("c", ctx);
   assert.equal(seen, "not found");
   for (const d of [details, { ...details, error: undefined }, { ...details, error: "Denied" }]) {
@@ -104,7 +167,10 @@ test("registered renderer and detail command validate optional result errors", a
       assert.match(render(d), /Denied/);
     } else assert.match(render(d), /Done/);
     ctx.sessionManager.getBranch = () => [
-      { type: "message", message: { role: "toolResult", toolName: "todo", toolCallId: "c", details: d } },
+      {
+        type: "message",
+        message: { role: "toolResult", toolName: "todo", toolCallId: "c", details: d },
+      },
     ];
     await command.handler("c", ctx);
     assert.deepEqual(seen, JSON.parse(JSON.stringify(d)));
@@ -113,15 +179,48 @@ test("registered renderer and detail command validate optional result errors", a
 
 test("explicit renderer preserves other tools/actions; detail command retrieves all full values by branch result ID", async () => {
   let resolve, command;
-  extension({ registerToolRenderer: fn => { resolve = fn; }, registerCommand: (_name, definition) => { command = definition; } });
+  extension({
+    registerToolRenderer: fn => {
+      resolve = fn;
+    },
+    registerCommand: (_name, definition) => {
+      command = definition;
+    },
+  });
   const existing = { renderResult: () => ({ render: () => ["existing"], invalidate() {} }) };
-  assert.equal(resolve("read", () => existing), existing);
+  assert.equal(
+    resolve("read", () => existing),
+    existing,
+  );
   const renderer = resolve("todo", () => existing);
-  assert.equal(plain(renderer.renderResult({ details: { action: "add", todos }, content: [] }, {}, theme, { args: { action: "add" } })), "existing");
-  const entry = (id, d) => ({ type: "message", message: { role: "toolResult", toolName: "todo", toolCallId: id, details: d } });
+  assert.equal(
+    plain(
+      renderer.renderResult({ details: { action: "add", todos }, content: [] }, {}, theme, {
+        args: { action: "add" },
+      }),
+    ),
+    "existing",
+  );
+  const entry = (id, d) => ({
+    type: "message",
+    message: { role: "toolResult", toolName: "todo", toolCallId: id, details: d },
+  });
   let seen;
-  const ctx = { hasUI: true, sessionManager: { getBranch: () => [entry("old", details), entry("new", { action: "list", todos: [] })] },
-    ui: { editor: async (_title, prefill) => { seen = JSON.parse(prefill); return "discard me"; }, notify: () => { seen = "not found"; } } };
+  const ctx = {
+    hasUI: true,
+    sessionManager: {
+      getBranch: () => [entry("old", details), entry("new", { action: "list", todos: [] })],
+    },
+    ui: {
+      editor: async (_title, prefill) => {
+        seen = JSON.parse(prefill);
+        return "discard me";
+      },
+      notify: () => {
+        seen = "not found";
+      },
+    },
+  };
   await command.handler("old", ctx);
   assert.deepEqual(seen, details);
   assert.equal(seen.todos[7].text, todos[7].text);

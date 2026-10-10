@@ -11,28 +11,58 @@ export const previewRows = 5;
 function detailsOf(value: unknown): Details | undefined {
   if (!value || typeof value !== "object") return undefined;
   const d = value as Details;
-  return typeof d.action === "string" && (d.error === undefined || typeof d.error === "string") &&
-    Array.isArray(d.todos) && d.todos.every(row =>
-    row && typeof row.id === "number" && typeof row.text === "string" && typeof row.done === "boolean")
-    ? d : undefined;
+  return typeof d.action === "string" &&
+    (d.error === undefined || typeof d.error === "string") &&
+    Array.isArray(d.todos) &&
+    d.todos.every(
+      row =>
+        row &&
+        typeof row.id === "number" &&
+        typeof row.text === "string" &&
+        typeof row.done === "boolean",
+    )
+    ? d
+    : undefined;
 }
 
 const columns: readonly TableColumn<Todo>[] = [
   { id: "id", header: "ID", value: row => row.id, width: 4, overflow: "ellipsis" },
-  { id: "text", header: "Todo", value: row => row.text.replace(/\s+/g, " "), minWidth: 1, overflow: "ellipsis" },
-  { id: "done", header: "State", value: row => row.done ? "Done" : "Open", width: 5, overflow: "ellipsis" },
+  {
+    id: "text",
+    header: "Todo",
+    value: row => row.text.replace(/\s+/g, " "),
+    minWidth: 1,
+    overflow: "ellipsis",
+  },
+  {
+    id: "done",
+    header: "State",
+    value: row => (row.done ? "Done" : "Open"),
+    width: 5,
+    overflow: "ellipsis",
+  },
 ];
 const compactColumns = columns.slice(0, 2);
 const narrowColumns = columns.slice(1, 2);
 
 /** Pure view: fresh per update, bounded single-line rows, no domain mutations or IO. */
-export function todoResultView(d: Details | undefined, expanded: boolean, partial: boolean,
-  failed: boolean, callId: string, theme: Theme, fallback: string): Component {
+export function todoResultView(
+  d: Details | undefined,
+  expanded: boolean,
+  partial: boolean,
+  failed: boolean,
+  callId: string,
+  theme: Theme,
+  fallback: string,
+): Component {
   const rows = d?.todos ?? [];
   const state = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
   const summary = `Todos list: ${state} · ${rows.length} todos · ${rows.filter(row => row.done).length} done`;
   const table = new Table<Todo>({
-    rows: rows.slice(0, previewRows), columns, expand: true, emptyText: "No todos",
+    rows: rows.slice(0, previewRows),
+    columns,
+    expand: true,
+    emptyText: "No todos",
     theme: {
       header: text => theme.fg("muted", text),
       cell: text => theme.fg("toolOutput", text),
@@ -45,10 +75,17 @@ export function todoResultView(d: Details | undefined, expanded: boolean, partia
       const width = Math.min(100, available);
       if (width <= 0) return [];
       const line = (text: string) => truncateToWidth(text.replace(/\s+/g, " "), width);
-      const lines = [line(theme.fg(state === "Failed" ? "error" : partial ? "warning" : "success",
-        d ? summary : `Todos list: ${state} · counts unavailable`))];
+      const lines = [
+        line(
+          theme.fg(
+            state === "Failed" ? "error" : partial ? "warning" : "success",
+            d ? summary : `Todos list: ${state} · counts unavailable`,
+          ),
+        ),
+      ];
       if (!expanded) return lines;
-      if (failed || d?.error || !d) lines.push(line(d?.error ?? (fallback || "No structured result yet")));
+      if (failed || d?.error || !d)
+        lines.push(line(d?.error ?? (fallback || "No structured result yet")));
       if (d) {
         const nextColumns = width >= 60 ? columns : width >= 20 ? compactColumns : narrowColumns;
         // Only breakpoint crossings change columns; retain the Table layout cache.
@@ -57,9 +94,19 @@ export function todoResultView(d: Details | undefined, expanded: boolean, partia
           currentColumns = nextColumns;
         }
         lines.push(...table.render(width));
-        lines.push(line(`${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; ${width < 60 ? "columns hidden; " : ""}preview only`));
+        lines.push(
+          line(
+            `${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; ${width < 60 ? "columns hidden; " : ""}preview only`,
+          ),
+        );
       }
-      lines.push(line(partial ? "Full detail available after final result" : "Full rows/values: /table-todo-detail"));
+      lines.push(
+        line(
+          partial
+            ? "Full detail available after final result"
+            : "Full rows/values: /table-todo-detail",
+        ),
+      );
       if (!partial) lines.push(line(`Result ID: ${callId}`));
       return lines;
     },
@@ -75,12 +122,34 @@ export default function (pi: ExtensionAPI) {
       renderShell: "default",
       renderResult(result, options, theme, context) {
         const d = detailsOf(result.details);
-        if (d?.action !== "list" && (context.args as { action?: string } | undefined)?.action !== "list") {
-          return existing?.renderResult?.(result, options, theme, context) ?? new Text(
-            result.content.filter(c => c.type === "text").map(c => c.text).join("\n"), 0, 0);
+        if (
+          d?.action !== "list" &&
+          (context.args as { action?: string } | undefined)?.action !== "list"
+        ) {
+          return (
+            existing?.renderResult?.(result, options, theme, context) ??
+            new Text(
+              result.content
+                .filter(c => c.type === "text")
+                .map(c => c.text)
+                .join("\n"),
+              0,
+              0,
+            )
+          );
         }
-        return todoResultView(d, options.expanded, options.isPartial, context.isError,
-          context.toolCallId, theme, result.content.filter(c => c.type === "text").map(c => c.text).join("\n"));
+        return todoResultView(
+          d,
+          options.expanded,
+          options.isPartial,
+          context.isError,
+          context.toolCallId,
+          theme,
+          result.content
+            .filter(c => c.type === "text")
+            .map(c => c.text)
+            .join("\n"),
+        );
       },
     };
     return renderers;
@@ -90,14 +159,28 @@ export default function (pi: ExtensionAPI) {
     handler: async (args, ctx) => {
       // Resolve on demand from the current branch, not mutable renderer state.
       const results = ctx.sessionManager.getBranch().flatMap(entry => {
-        if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.toolName !== "todo") return [];
+        if (
+          entry.type !== "message" ||
+          entry.message.role !== "toolResult" ||
+          entry.message.toolName !== "todo"
+        )
+          return [];
         const d = detailsOf(entry.message.details);
         return d?.action === "list" ? [{ id: entry.message.toolCallId, details: d }] : [];
       });
       const result = args.trim() ? results.find(r => r.id === args.trim()) : results.at(-1);
-      if (!ctx.hasUI) throw new Error("Detail dialog needs TUI/RPC; non-UI consumers have the original todo result content/details.");
-      if (!result) { ctx.ui.notify("No matching final todo list on this branch", "warning"); return; }
-      await ctx.ui.editor(`Todo result ${result.id} (edits discarded)`, JSON.stringify(result.details, null, 2));
+      if (!ctx.hasUI)
+        throw new Error(
+          "Detail dialog needs TUI/RPC; non-UI consumers have the original todo result content/details.",
+        );
+      if (!result) {
+        ctx.ui.notify("No matching final todo list on this branch", "warning");
+        return;
+      }
+      await ctx.ui.editor(
+        `Todo result ${result.id} (edits discarded)`,
+        JSON.stringify(result.details, null, 2),
+      );
     },
   });
 }

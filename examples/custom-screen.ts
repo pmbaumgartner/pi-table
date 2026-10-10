@@ -1,7 +1,25 @@
-import { DynamicBorder, rawKeyHint, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, visibleWidth, type KeybindingsManager, type TUI } from "@earendil-works/pi-tui";
+import {
+  DynamicBorder,
+  rawKeyHint,
+  type ExtensionAPI,
+  type Theme,
+} from "@earendil-works/pi-coding-agent";
+import {
+  matchesKey,
+  truncateToWidth,
+  visibleWidth,
+  type KeybindingsManager,
+  type TUI,
+} from "@earendil-works/pi-tui";
 import { RowSelection, sortRows, type RowSortOptions, type SelectedRow } from "@local/pi-table";
-import { createTaskTable, taskColumns, taskColumnDefinitions, taskReadingWidth, taskViewportWidth, type Task } from "./task-table.js";
+import {
+  createTaskTable,
+  taskColumns,
+  taskColumnDefinitions,
+  taskReadingWidth,
+  taskViewportWidth,
+  type Task,
+} from "./task-table.js";
 import { fitTablePages, type TablePage } from "./height-paging.js";
 
 const screenMargin = { top: 1, bottom: 1, left: 2, right: 2 };
@@ -20,9 +38,12 @@ export function screenTasks(): Task[] {
 
 /** Example-local seam: replacement/filtering is host-owned, never a render effect. */
 export function createTaskPicker(
-  tui: Pick<TUI, "terminal" | "requestRender">, theme: () => Theme,
-  keybindings: KeybindingsManager, done: ((task: Task | undefined) => void) | undefined,
-  initialRows: readonly Task[] = screenTasks(), available: (task: Task) => boolean = () => true,
+  tui: Pick<TUI, "terminal" | "requestRender">,
+  theme: () => Theme,
+  keybindings: KeybindingsManager,
+  done: ((task: Task | undefined) => void) | undefined,
+  initialRows: readonly Task[] = screenTasks(),
+  available: (task: Task) => boolean = () => true,
   table = createTaskTable(theme),
 ) {
   // Both tables share sizing and live theme configuration; only present writes the display.
@@ -39,60 +60,115 @@ export function createTaskPicker(
   let height = screenHeight(tui.terminal.rows);
   let lines: string[] = [];
   let visible = false;
-  const sorts: readonly (RowSortOptions | undefined)[] = [undefined,
-    { columnId: "name", direction: "ascending" }, { columnId: "name", direction: "descending" },
-    { columnId: "time", direction: "ascending" }, { columnId: "time", direction: "descending" }];
-  const labels = ["task order", "task ascending", "task descending", "time ascending", "time descending"];
+  const sorts: readonly (RowSortOptions | undefined)[] = [
+    undefined,
+    { columnId: "name", direction: "ascending" },
+    { columnId: "name", direction: "descending" },
+    { columnId: "time", direction: "ascending" },
+    { columnId: "time", direction: "descending" },
+  ];
+  const labels = [
+    "task order",
+    "task ascending",
+    "task descending",
+    "time ascending",
+    "time descending",
+  ];
   let sortIndex = 0;
   const hint = (action: Parameters<KeybindingsManager["getKeys"]>[0], label: string) =>
     rawKeyHint(keybindings.getKeys(action).join("/"), label);
   const closeHint = () => hint("tui.select.cancel", "close");
-  const sortShortcutAvailable = !(["tui.select.up", "tui.select.down", "tui.select.confirm",
-    "tui.select.cancel", "tui.select.pageUp", "tui.select.pageDown"] as const)
-    .some(action => keybindings.matches("s", action));
+  const sortShortcutAvailable = !(
+    [
+      "tui.select.up",
+      "tui.select.down",
+      "tui.select.confirm",
+      "tui.select.cancel",
+      "tui.select.pageUp",
+      "tui.select.pageDown",
+    ] as const
+  ).some(action => keybindings.matches("s", action));
   const boundary = new DynamicBorder(text => theme().fg("border", text));
-  const eligible = (selected: SelectedRow<Task> | null) => Boolean(done && focused && visible && selected &&
-    available(selected.row) && pages[page] && selected.rowIndex >= pages[page]!.start && selected.rowIndex < pages[page]!.end);
+  const eligible = (selected: SelectedRow<Task> | null) =>
+    Boolean(
+      done &&
+      focused &&
+      visible &&
+      selected &&
+      available(selected.row) &&
+      pages[page] &&
+      selected.rowIndex >= pages[page]!.start &&
+      selected.rowIndex < pages[page]!.end,
+    );
 
   const present = () => {
     const selected = selection.getSelected();
-    if (selected) page = pages.findIndex(candidate => selected.rowIndex >= candidate.start && selected.rowIndex < candidate.end);
+    if (selected)
+      page = pages.findIndex(
+        candidate => selected.rowIndex >= candidate.start && selected.rowIndex < candidate.end,
+      );
     page = pages.length ? Math.max(0, Math.min(page, pages.length - 1)) : 0;
     const slice = pages[page];
     table.setRows(slice ? ordered.slice(slice.start, slice.end) : []);
-    table.setSelection({ rowIndex: selected && slice ? selected.rowIndex - slice.start : null, focused });
+    table.setSelection({
+      rowIndex: selected && slice ? selected.rowIndex - slice.start : null,
+      focused,
+    });
     const budget = height - screenChromeHeight;
     const measured = table.measure(width);
-    visible = Boolean(slice?.fits && measured.status === "ready" && measured.height <= budget && budget >= 1);
+    visible = Boolean(
+      slice?.fits && measured.status === "ready" && measured.height <= budget && budget >= 1,
+    );
     let controls = truncateToWidth(closeHint(), width);
     const extras: string[] = [];
     if (eligible(selected)) extras.push(hint("tui.select.confirm", "choose"));
     if (focused && ordered.length) {
       if (!selected || selected.rowIndex > 0) extras.push(hint("tui.select.up", "previous row"));
-      if (!selected || selected.rowIndex < ordered.length - 1) extras.push(hint("tui.select.down", "next row"));
+      if (!selected || selected.rowIndex < ordered.length - 1)
+        extras.push(hint("tui.select.down", "next row"));
     }
-    if (focused && sortShortcutAvailable) extras.push(rawKeyHint("s", `sort: ${labels[(sortIndex + 1) % sorts.length]}`));
+    if (focused && sortShortcutAvailable)
+      extras.push(rawKeyHint("s", `sort: ${labels[(sortIndex + 1) % sorts.length]}`));
     if (focused && page > 0) extras.push(hint("tui.select.pageUp", "previous page"));
     if (focused && page < pages.length - 1) extras.push(hint("tui.select.pageDown", "next page"));
-    for (const item of extras) if (visibleWidth(`${controls}  ${item}`) <= width) controls += `  ${item}`;
+    for (const item of extras)
+      if (visibleWidth(`${controls}  ${item}`) <= width) controls += `  ${item}`;
     if (!Number.isSafeInteger(height)) {
-      lines = [truncateToWidth(`${closeHint()}  host height unavailable`, width)]; return;
+      lines = [truncateToWidth(`${closeHint()}  host height unavailable`, width)];
+      return;
     }
     if (budget < 1) {
       lines = [truncateToWidth(closeHint(), width)];
       if (height >= 2) lines.push(truncateToWidth("Resize to view tasks", width));
       return;
     }
-    const caption = theme().style(`${labels[sortIndex]}${pages.length ? ` · page ${page + 1}/${pages.length}` : ""} · Task picker`, { fg: "accent", bold: true });
-    const body = !pages.length ? [truncateToWidth("No tasks; close or await a data update", width)]
-      : visible ? table.render(width) : [truncateToWidth("Row cannot fit; resize or navigate", width)];
-    lines = [...boundary.render(width), truncateToWidth(caption, width), ...body, controls, ...boundary.render(width)];
+    const caption = theme().style(
+      `${labels[sortIndex]}${pages.length ? ` · page ${page + 1}/${pages.length}` : ""} · Task picker`,
+      { fg: "accent", bold: true },
+    );
+    const body = !pages.length
+      ? [truncateToWidth("No tasks; close or await a data update", width)]
+      : visible
+        ? table.render(width)
+        : [truncateToWidth("Row cannot fit; resize or navigate", width)];
+    lines = [
+      ...boundary.render(width),
+      truncateToWidth(caption, width),
+      ...body,
+      controls,
+      ...boundary.render(width),
+    ];
   };
   const refit = () => {
     const columns = taskColumns(width);
     table.setColumns(columns);
     probe.setColumns(columns);
-    pages = fitTablePages(probe, ordered, width, Number.isSafeInteger(height) ? Math.max(0, height - screenChromeHeight) : 0);
+    pages = fitTablePages(
+      probe,
+      ordered,
+      width,
+      Number.isSafeInteger(height) ? Math.max(0, height - screenChromeHeight) : 0,
+    );
     present();
   };
   const updateRows = (next: readonly Task[]) => {
@@ -100,30 +176,55 @@ export function createTaskPicker(
     const sort = sorts[sortIndex];
     const nextOrdered = sort ? sortRows(next, taskColumnDefinitions, sort) : next;
     selection.setRows(nextOrdered); // No callbacks: reconcile and present as one batch.
-    rows = next; ordered = nextOrdered;
-    refit(); tui.requestRender();
+    rows = next;
+    ordered = nextOrdered;
+    refit();
+    tui.requestRender();
   };
   refit();
   selection.first(); // Deliberate entry selection, after view wiring.
   present();
   return {
-    get focused() { return focused; },
-    set focused(next: boolean) { if (!closed && focused !== next) { focused = next; present(); } },
+    get focused() {
+      return focused;
+    },
+    set focused(next: boolean) {
+      if (!closed && focused !== next) {
+        focused = next;
+        present();
+      }
+    },
     render: () => lines.slice(),
     updateRows,
     prepareViewport: (columns: number, rows: number) => {
-      const w = screenWidth(columns), h = screenHeight(rows);
+      const w = screenWidth(columns),
+        h = screenHeight(rows);
       if (closed || (width === w && Object.is(height, h))) return;
-      width = w; height = h; refit(); tui.requestRender();
+      width = w;
+      height = h;
+      refit();
+      tui.requestRender();
     },
-    invalidate: () => { if (!closed) { table.invalidate(); present(); } },
+    invalidate: () => {
+      if (!closed) {
+        table.invalidate();
+        present();
+      }
+    },
     handleInput: (data: string) => {
       if (closed) return;
-      if (keybindings.matches(data, "tui.select.cancel")) { closed = true; done?.(undefined); return; }
+      if (keybindings.matches(data, "tui.select.cancel")) {
+        closed = true;
+        done?.(undefined);
+        return;
+      }
       if (!focused) return;
       if (keybindings.matches(data, "tui.select.confirm")) {
         const selected = selection.getSelected(); // One action-target snapshot.
-        if (eligible(selected)) { closed = true; done!(selected!.row); }
+        if (eligible(selected)) {
+          closed = true;
+          done!(selected!.row);
+        }
         return;
       }
       if (keybindings.matches(data, "tui.select.up")) selection.move("previous");
@@ -133,11 +234,16 @@ export function createTaskPicker(
       } else if (keybindings.matches(data, "tui.select.pageDown")) {
         if (page < pages.length - 1) selection.select(ordered[pages[page + 1]!.start]!.id);
       } else if (matchesKey(data, "s")) {
-        sortIndex = (sortIndex + 1) % sorts.length; updateRows(rows); return;
+        sortIndex = (sortIndex + 1) % sorts.length;
+        updateRows(rows);
+        return;
       } else return;
-      present(); tui.requestRender();
+      present();
+      tui.requestRender();
     },
-    dispose: () => { closed = true; },
+    dispose: () => {
+      closed = true;
+    },
   };
 }
 
@@ -150,14 +256,26 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         return;
       }
       let prepareViewport: (width: number, height: number) => void = () => {};
-      const chosen = await ctx.ui.custom<Task | undefined>((tui, _theme, bindings, done) => {
-        const picker = createTaskPicker(tui, () => ctx.ui.theme, bindings, done);
-        prepareViewport = picker.prepareViewport;
-        return picker;
-      }, { overlay: true, overlayOptions: {
-        width: taskReadingWidth, maxHeight: "100%", margin: screenMargin, anchor: "center",
-        visible: (width, height) => { prepareViewport(width, height); return true; },
-      } });
+      const chosen = await ctx.ui.custom<Task | undefined>(
+        (tui, _theme, bindings, done) => {
+          const picker = createTaskPicker(tui, () => ctx.ui.theme, bindings, done);
+          prepareViewport = picker.prepareViewport;
+          return picker;
+        },
+        {
+          overlay: true,
+          overlayOptions: {
+            width: taskReadingWidth,
+            maxHeight: "100%",
+            margin: screenMargin,
+            anchor: "center",
+            visible: (width, height) => {
+              prepareViewport(width, height);
+              return true;
+            },
+          },
+        },
+      );
       if (chosen) ctx.ui.notify(`Chose ${chosen.name}`, "info");
     },
   });

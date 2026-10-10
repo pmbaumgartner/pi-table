@@ -22,7 +22,11 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
     const context = `Column "${column.id}"`;
     if (column.width !== undefined) {
       positive(column.width, `${context} width`);
-      if (column.minWidth !== undefined || column.maxWidth !== undefined || column.grow !== undefined) {
+      if (
+        column.minWidth !== undefined ||
+        column.maxWidth !== undefined ||
+        column.grow !== undefined
+      ) {
         throw new RangeError(`${context} fixed width excludes minWidth, maxWidth and grow.`);
       }
     } else {
@@ -39,8 +43,15 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
 }
 
 /** BigInt totals keep impossible configurations exact, including decoration overhead. */
-export function requiredWidth<Row>(columns: readonly TableColumn<Row>[], padding: number, decoration = 0): bigint {
-  return columns.reduce((sum, c) => sum + BigInt(c.width ?? c.minWidth ?? 1) + 2n * BigInt(padding), BigInt(decoration));
+export function requiredWidth<Row>(
+  columns: readonly TableColumn<Row>[],
+  padding: number,
+  decoration = 0,
+): bigint {
+  return columns.reduce(
+    (sum, c) => sum + BigInt(c.width ?? c.minWidth ?? 1) + 2n * BigInt(padding),
+    BigInt(decoration),
+  );
 }
 
 // Exact binary weights avoid overflow and underflow for extreme finite grow values.
@@ -66,9 +77,14 @@ function distribute(widths: number[], caps: number[], weights: bigint[], budget:
       return { i, amount: Number(product / total), remainder: product % total };
     });
     let leftovers = budget - shares.reduce((sum, s) => sum + s.amount, 0);
-    shares.sort((a, b) => a.remainder === b.remainder ? a.i - b.i : a.remainder > b.remainder ? -1 : 1);
+    shares.sort((a, b) =>
+      a.remainder === b.remainder ? a.i - b.i : a.remainder > b.remainder ? -1 : 1,
+    );
     for (const share of shares) {
-      if (leftovers > 0) { share.amount++; leftovers--; }
+      if (leftovers > 0) {
+        share.amount++;
+        leftovers--;
+      }
       const added = Math.min(share.amount, caps[share.i]! - widths[share.i]!);
       widths[share.i]! += added;
       budget -= added;
@@ -77,16 +93,37 @@ function distribute(widths: number[], caps: number[], weights: bigint[], budget:
 }
 
 /** Caller supplies measured natural widths and a feasible budget after all overhead. */
-export function allocateWidths<Row>(columns: readonly TableColumn<Row>[], natural: number[], budget: number, expand: boolean, spanningContentWidth = 0): number[] {
+export function allocateWidths<Row>(
+  columns: readonly TableColumn<Row>[],
+  natural: number[],
+  budget: number,
+  expand: boolean,
+  spanningContentWidth = 0,
+): number[] {
   const widths = columns.map(c => c.width ?? c.minWidth ?? 1);
   const caps = columns.map(c => c.width ?? c.maxWidth ?? Number.MAX_SAFE_INTEGER);
   const targets = columns.map((_, i) => Math.max(widths[i]!, Math.min(caps[i]!, natural[i]!)));
   const remaining = () => budget - widths.reduce((sum, w) => sum + w, 0);
-  distribute(widths, targets, targets.map((target, i) => BigInt(target - widths[i]!)), remaining());
+  distribute(
+    widths,
+    targets,
+    targets.map((target, i) => BigInt(target - widths[i]!)),
+    remaining(),
+  );
   // Spanning content has no column affinity. Grow weights apply only to expansion.
   const spanDeficit = spanningContentWidth - widths.reduce((sum, w) => sum + w, 0);
-  distribute(widths, caps, columns.map(c => c.width === undefined ? 1n : 0n),
-    Math.min(remaining(), Math.max(0, spanDeficit)));
-  if (expand) distribute(widths, caps, columns.map(c => c.width === undefined ? weight(c.grow ?? 1) : 0n), remaining());
+  distribute(
+    widths,
+    caps,
+    columns.map(c => (c.width === undefined ? 1n : 0n)),
+    Math.min(remaining(), Math.max(0, spanDeficit)),
+  );
+  if (expand)
+    distribute(
+      widths,
+      caps,
+      columns.map(c => (c.width === undefined ? weight(c.grow ?? 1) : 0n)),
+      remaining(),
+    );
   return widths;
 }

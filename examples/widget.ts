@@ -18,6 +18,8 @@ export default function widgetExample(pi: ExtensionAPI): void {
 
   pi.registerCommand("table-demo", {
     description: "Show simulated live task status (clear to stop and remove)",
+    // Pi command handlers must return a Promise, even for synchronous updates.
+    // eslint-disable-next-line @typescript-eslint/require-await
     handler: async (args, ctx) => {
       if (ctx.mode !== "tui") {
         if (ctx.hasUI) ctx.ui.notify("/table-demo needs the terminal UI", "warning");
@@ -29,7 +31,7 @@ export default function widgetExample(pi: ExtensionAPI): void {
         return;
       }
 
-      ctx.ui.setWidget("table-demo", (tui, _theme) => {
+      ctx.ui.setWidget("table-demo", tui => {
         const table = createTaskTable(() => ctx.ui.theme);
         const panel = new Container();
         panel.addChild(taskTableView(table));

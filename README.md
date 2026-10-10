@@ -19,13 +19,22 @@ import { Table, type TableColumn, type TableTheme } from "@local/pi-table";
 type Task = { name: string; seconds: number };
 const columns: readonly TableColumn<Task>[] = [
   { id: "name", header: "Task", value: task => task.name, minWidth: 4 },
-  { id: "time", header: "Time", value: task => `${task.seconds}s`,
-    width: 8, align: "right", overflow: "ellipsis" },
+  {
+    id: "time",
+    header: "Time",
+    value: task => `${task.seconds}s`,
+    width: 8,
+    align: "right",
+    overflow: "ellipsis",
+  },
 ];
 const theme: TableTheme<Task> = { header: text => text };
 const table = new Table<Task>({
-  columns, rows: [{ name: "Build", seconds: 3 }], theme,
-  border: "rounded", expand: true,
+  columns,
+  rows: [{ name: "Build", seconds: 3 }],
+  theme,
+  border: "rounded",
+  expand: true,
 });
 
 const lines: string[] = table.render(80);
@@ -34,7 +43,7 @@ table.setRows([{ name: "Build", seconds: 4 }]);
 table.setColumns(columns);
 table.setTheme(theme); // Pass {} to remove decorators.
 table.setOptions({ columns, rows: [] }); // Full replacement: defaults, no theme.
-table.invalidate();    // Also required after external dependency mutations.
+table.invalidate(); // Also required after external dependency mutations.
 // In a Pi host update handler, request a redraw after batching changes:
 // tui.requestRender();
 ```
@@ -75,12 +84,17 @@ fallback. `Table` ignores comparator metadata and never sorts automatically.
 import { sortRows, type TableColumn } from "@local/pi-table";
 
 const definitions: readonly TableColumn<Task>[] = [
-  { id: "time", header: "Time", value: row => `${row.seconds}s`,
-    compare: (a, b) => a.seconds - b.seconds },
+  {
+    id: "time",
+    header: "Time",
+    value: row => `${row.seconds}s`,
+    compare: (a, b) => a.seconds - b.seconds,
+  },
 ];
 // Sort the entire dataset BEFORE slicing or fitting height-budgeted pages.
 const ordered = sortRows(rows, definitions, {
-  columnId: "time", direction: "descending",
+  columnId: "time",
+  direction: "descending",
 });
 table.setRows(ordered.slice(pageStart, pageEnd));
 ```
@@ -287,10 +301,14 @@ function taskTheme(current: () => Theme): TableTheme<Task> {
     cell: (text, { row, columnId }) => {
       if (columnId !== "status") return text; // Names and numbers stay neutral.
       switch (row.status) {
-        case "Queued": return current().fg("muted", text);
-        case "Running": return current().style(text, { bold: true });
-        case "Done": return current().fg("success", text);
-        default: return text;
+        case "Queued":
+          return current().fg("muted", text);
+        case "Running":
+          return current().style(text, { bold: true });
+        case "Done":
+          return current().fg("success", text);
+        default:
+          return text;
       }
     },
     emptyText: text => current().fg("muted", text),
@@ -472,6 +490,23 @@ npm ci
 npm run check
 npm pack --dry-run
 ```
+
+`npm run check` is the local and CI gate: formatting, linting, strict TypeScript
+checking (including examples), and the built-in Node.js test runner. ESLint uses
+the TypeScript-aware recommended rules for source and examples, and recommended
+JavaScript rules for tests, benchmarks, and tooling. Linting builds first because
+examples import the package's generated declarations.
+
+- `npm run lint` checks code quality; `npm run lint:fix` applies automatic fixes.
+- `npm run format` formats code, JSON, Markdown, and YAML with Prettier.
+- `npm run format:check` checks formatting without changing files.
+- `npm run typecheck`, `npm test`, and `npm run build` remain available separately.
+
+Use the ESLint and Prettier integrations in your editor, with the project's
+locally installed versions. Generated output, coverage, and dependencies are
+excluded; the npm-generated lockfile is not reformatted. Prettier handles style
+separately from ESLint, with `eslint-config-prettier` preventing conflicting rules.
+No Git hooks are required; CI enforces the same checks.
 
 Implementation work and acceptance criteria are tracked in Kata project `pi-table`, under milestone `c8x2`. Run `kata show c8x2` for the roadmap.
 
