@@ -172,7 +172,7 @@ test("setOptions omission resets defaults and removes theme, with a shallow opti
   assert.deepEqual(table.render(12), [" H ", " a ", " b "]);
   assert.equal(styles, 2);
   table.setOptions({ columns, rows: [] });
-  assert.deepEqual(table.render(12), [" H     ", "No rows"]);
+  assert.deepEqual(table.render(12), [" H      ", " No rows"]);
 });
 
 test("measurement shares rendering cache and returns independent metadata", () => {

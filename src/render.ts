@@ -66,7 +66,7 @@ export function renderTable<Row>(
   const messageWidth = messageLines.reduce((maximum, line) => Math.max(maximum, visibleWidth(line)), 0);
   const spanOverhead = paddingOverhead + (glyphs ? options.columns.length - 1 : 0);
   const widths = allocateWidths(options.columns, natural, contentBudget, options.expand ?? false,
-    Math.max(0, messageWidth - spanOverhead));
+    Math.max(0, messageWidth + padding - spanOverhead));
   const interiorWidth = widths.reduce((sum, value) => sum + value + 2 * padding, 0)
     + (glyphs ? widths.length - 1 : 0);
   if (rows.length === 0 && message === "") return result([]);
@@ -118,7 +118,7 @@ export function renderTable<Row>(
   if (message !== "") {
     if (rows.length > 0 && glyphs) rule("middle", false, true);
     for (const line of messageLines) {
-      const text = ellipsize(line, interiorWidth);
+      const text = edge + ellipsize(line, interiorWidth - padding);
       const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
       const styled = options.theme?.emptyText?.(segment);
       output.push(vertical + (styled ?? segment) + vertical);

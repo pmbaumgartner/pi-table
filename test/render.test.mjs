@@ -215,6 +215,31 @@ test("empty messages follow headers and use allocated table width", () => {
   assert.deepEqual(new Table(options).render(0), []);
 });
 
+test("empty messages align with padded cells and decorate the full spanning segment", () => {
+  const seen = [];
+  const options = {
+    columns: [auto("a", { header: "H", width: 2 })], rows: [], border: "ascii",
+    emptyText: "abcdef\n\nx", theme: { emptyText: text => { seen.push(text); return text; } },
+  };
+  assert.deepEqual(new Table(options).render(6), [
+    "+----+", "| H  |", "+----+", "| ab…|", "|    |", "| x  |", "+----+",
+  ]);
+  assert.deepEqual(seen, [" ab…", "    ", " x  "]);
+  assert.deepEqual(new Table({ ...options, padding: 2, border: "none" }).render(6),
+    ["  H   ", "  abc…", "  ", "  x"]);
+  assert.deepEqual(new Table({ ...options, padding: 0, showHeader: false }).render(4),
+    ["+--+", "|a…|", "|  |", "|x |", "+--+"]);
+});
+
+test("empty-message allocation includes its indent without expanding to the host width", () => {
+  const options = { columns: [auto("a", { header: "H" })], rows: [], emptyText: "abcdef" };
+  assert.deepEqual(new Table(options).render(80), [" H     ", " abcdef"]);
+  assert.deepEqual(new Table({ ...options, border: "ascii", showHeader: false }).render(9),
+    ["+-------+", "| abcdef|", "+-------+"]);
+  assert.deepEqual(new Table({ ...options, border: "ascii", showHeader: false }).render(5),
+    ["+---+", "| a…|", "+---+"]);
+});
+
 test("automatic empty tables size normalized spanning messages even without headers", () => {
   const options = { columns: [auto("name", { header: "Name" })], rows: [], padding: 0 };
   assert.deepEqual(new Table({ ...options, showHeader: false }).render(80), ["No rows"]);
@@ -232,23 +257,23 @@ test("spanning deficits share automatic capacity with caps, fixed widths and ove
     rows: [], border: "ascii", emptyText: "abcdefghijklmnop",
   };
   assert.deepEqual(new Table(options).render(80), [
-    "+----+----+------+",
-    "| a  | b  | c    |",
-    "+----+----+------+",
-    "|abcdefghijklmnop|",
-    "+----------------+",
+    "+----+----+-------+",
+    "| a  | b  | c     |",
+    "+----+----+-------+",
+    "| abcdefghijklmnop|",
+    "+-----------------+",
   ]);
   const constrained = new Table(options).render(16);
   assert.deepEqual(constrained, [
     "+----+----+----+", "| a  | b  | c  |", "+----+----+----+",
-    "|abcdefghijklm…|", "+--------------+",
+    "| abcdefghijkl…|", "+--------------+",
   ]);
   assert.ok(constrained.every(line => visibleWidth(line) <= 16));
   const capped = new Table({ ...options,
     columns: [options.columns[0], options.columns[1], auto("c", { maxWidth: 3 })],
   }).render(80);
   assert.equal(capped[1], "| a  | b  | c   |");
-  assert.equal(capped[3], "|abcdefghijklmn…|");
+  assert.equal(capped[3], "| abcdefghijklm…|");
   // Equal shares leave the odd column to the first automatic column.
   assert.deepEqual(new Table({ columns: [auto("a"), auto("b")], rows: [],
     padding: 0, emptyText: "12345" }).render(80), ["a  b ", "12345"]);
