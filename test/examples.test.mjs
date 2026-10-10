@@ -76,7 +76,8 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
     },
     style: (value, { fg, bold }) => {
       calls.push([fg, value, bold]);
-      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[fg] + offset};1m${value}\x1b[39;22m`;
+      return fg === undefined ? `\x1b[1m${value}\x1b[22m`
+        : `\x1b[${{ muted: 31, accent: 32, success: 33 }[fg] + offset};1m${value}\x1b[39;22m`;
     },
   });
   let active = makeTheme(0);
@@ -99,7 +100,7 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
   ]);
   assert.deepEqual(calls, [
     ["muted", "Queued  ", false], ["muted", "        ", false],
-    ["accent", "Running ", true], ["success", "Done    ", false],
+    [undefined, "Running ", true], ["success", "Done    ", false],
   ]);
   // Interpret the self-closing test styles at each visible character.
   const states = line => {
@@ -121,13 +122,15 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
   for (const [index, line] of first.entries()) {
     const cells = states(line);
     assert.ok(cells.slice(0, 4).concat(cells.slice(12)).every(c => c.fg === null && !c.bold));
-    assert.ok(cells.slice(4, 12).every(c => c.fg === [31, 31, 32, 33][index] && c.bold === (index === 2)));
+    assert.ok(cells.slice(4, 12).every(c => c.fg === [31, 31, null, 33][index] && c.bold === (index === 2)));
   }
   active = makeTheme(3);
   table.invalidate(); // No callback replacement: the same accessor sees the new theme.
   const next = table.render(15);
   assert.deepEqual(next.map(stripTerminalSequences), first.map(stripTerminalSequences));
-  assert.ok(states(next[2]).slice(4, 12).every(c => c.fg === 35 && c.bold));
+  assert.ok(states(next[0]).slice(4, 12).every(c => c.fg === 34 && !c.bold));
+  assert.ok(states(next[2]).slice(4, 12).every(c => c.fg === null && c.bold));
+  assert.ok(states(next[3]).slice(4, 12).every(c => c.fg === 36 && !c.bold));
 });
 
 test("live widget batches redraws and stops on replacement, clear, disposal and shutdown", async t => {
@@ -281,7 +284,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   assert.match(screenText(), /page 1\/4.*task order/);
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
-  assert.ok(draw(80).some(line => line.includes("\x1b[32m")));
+  assert.ok(draw(80)[0].includes("\x1b[32m"), "caption rebuilds from the live theme on invalidation");
   for (const [width, height] of [[80, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
     terminal.rows = height;
     const lines = draw(width);
@@ -299,7 +302,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   draw(40);
   ui.theme = { style: value => `\x1b[35m${value}`, fg: (_color, value) => value };
   component.invalidate();
-  assert.ok(draw(40).some(line => line.includes("\x1b[35m")));
+  assert.ok(draw(40)[0].includes("\x1b[35m"), "narrow caption uses the replacement theme");
   assert.ok(draw(80).some(line => line.includes("\x1b[35m")));
   component.handleInput("\x18");
   component.handleInput("\x18");

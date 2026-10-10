@@ -146,7 +146,10 @@ The API does not allocate host space or implement paging/scrolling.
 
 Row-value coloring is consumer-defined: `cell` receives the original row and
 column ID; the core has no task/status vocabulary or coding-agent dependency.
-Keep domain values literal and choose semantic colors at render time:
+Keep domain values literal and choose semantic colors at render time. Use quiet,
+bold-only headers, especially with `border: "none"`, to distinguish them from
+data rows without competing for attention. Reserve accent+bold for the screen
+title, not headers or Running statuses:
 
 ```ts
 import { Table, type TableTheme } from "@local/pi-table";
@@ -155,12 +158,12 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 type Task = { name: string; status: string; seconds: number };
 function taskTheme(current: () => Theme): TableTheme<Task> {
   return {
-    header: text => current().style(text, { fg: "accent", bold: true }),
+    header: text => current().style(text, { bold: true }),
     cell: (text, { row, columnId }) => {
       if (columnId !== "status") return text; // Names and numbers stay neutral.
       switch (row.status) {
         case "Queued": return current().fg("muted", text);
-        case "Running": return current().style(text, { fg: "accent", bold: true });
+        case "Running": return current().style(text, { bold: true });
         case "Done": return current().fg("success", text);
         default: return text;
       }

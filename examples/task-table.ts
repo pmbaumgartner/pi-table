@@ -8,7 +8,7 @@ export type Task = { name: string; status: string; seconds: number };
 /** Read the active theme at render time; host invalidation clears cached ANSI. */
 export function taskTheme(theme: () => Theme): TableTheme<Task> {
   return {
-    header: text => theme().style(text, { fg: "accent", bold: true }),
+    header: text => theme().style(text, { bold: true }),
     border: text => theme().fg("border", text),
     cell: (text, { row, columnId }) => {
       // Domain-specific emphasis belongs to the consumer, not the table.
@@ -16,7 +16,7 @@ export function taskTheme(theme: () => Theme): TableTheme<Task> {
       const active = theme();
       switch (row.status) {
         case "Queued": return active.fg("muted", text);
-        case "Running": return active.style(text, { fg: "accent", bold: true });
+        case "Running": return active.style(text, { bold: true });
         case "Done": return active.fg("success", text);
         default: return text;
       }

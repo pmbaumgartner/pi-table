@@ -53,7 +53,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           }
           const selected = pages[page]!;
           table.setRows(ordered.slice(selected.start, selected.end));
-          const caption = truncateToWidth(`Task inspection · page ${page + 1}/${pageCount} · ${byTime ? "time descending" : "task order"}`, width);
+          const caption = truncateToWidth(ctx.ui.theme.style(`Task inspection · page ${page + 1}/${pageCount} · ${byTime ? "time descending" : "task order"}`, { fg: "accent", bold: true }), width);
           const body = selected.fits ? table.render(width)
             : [truncateToWidth(`Row cannot fit; resize or ${hint("tui.select.pageUp", "previous")}  ${hint("tui.select.pageDown", "next")}`, width)];
           lines = [caption, ...body, ...hints];
