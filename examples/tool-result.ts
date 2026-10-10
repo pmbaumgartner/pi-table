@@ -11,7 +11,8 @@ export const previewRows = 5;
 function detailsOf(value: unknown): Details | undefined {
   if (!value || typeof value !== "object") return undefined;
   const d = value as Details;
-  return typeof d.action === "string" && Array.isArray(d.todos) && d.todos.every(row =>
+  return typeof d.action === "string" && (d.error === undefined || typeof d.error === "string") &&
+    Array.isArray(d.todos) && d.todos.every(row =>
     row && typeof row.id === "number" && typeof row.text === "string" && typeof row.done === "boolean")
     ? d : undefined;
 }

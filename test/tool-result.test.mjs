@@ -49,6 +49,38 @@ test("partial, failed, unavailable and empty states are honest; invalidation ref
   assert.ok(view.render(80).every(line => !line.includes("\x1b[31m")));
 });
 
+test("registered renderer and detail command validate optional result errors", async () => {
+  let resolve, command;
+  extension({ registerToolRenderer: fn => { resolve = fn; }, registerCommand: (_name, definition) => { command = definition; } });
+  const renderer = resolve("todo", () => undefined);
+  const malformed = { action: "list", todos: [], error: 42 };
+  const render = d => plain(renderer.renderResult({ details: d, content: [{ type: "text", text: "Unstructured fallback" }] },
+    { expanded: true, isPartial: false }, theme, { args: { action: "list" }, isError: false, toolCallId: "c" }));
+  const output = render(malformed);
+  assert.match(output, /counts unavailable/);
+  assert.match(output, /Unstructured fallback/);
+  assert.doesNotMatch(output, /No todos/);
+
+  let seen;
+  const ctx = { hasUI: true, sessionManager: { getBranch: () => [
+    { type: "message", message: { role: "toolResult", toolName: "todo", toolCallId: "c", details: malformed } },
+  ] }, ui: { editor: async (_title, prefill) => { seen = JSON.parse(prefill); }, notify: () => { seen = "not found"; } } };
+  await command.handler("c", ctx);
+  assert.equal(seen, "not found");
+  for (const d of [details, { ...details, error: undefined }, { ...details, error: "Denied" }]) {
+    assert.match(render(d), /8 todos · 3 done/);
+    if (d.error) {
+      assert.match(render(d), /Failed/);
+      assert.match(render(d), /Denied/);
+    } else assert.match(render(d), /Done/);
+    ctx.sessionManager.getBranch = () => [
+      { type: "message", message: { role: "toolResult", toolName: "todo", toolCallId: "c", details: d } },
+    ];
+    await command.handler("c", ctx);
+    assert.deepEqual(seen, JSON.parse(JSON.stringify(d)));
+  }
+});
+
 test("explicit renderer preserves other tools/actions; detail command retrieves all full values by branch result ID", async () => {
   let resolve, command;
   extension({ registerToolRenderer: fn => { resolve = fn; }, registerCommand: (_name, definition) => { command = definition; } });
