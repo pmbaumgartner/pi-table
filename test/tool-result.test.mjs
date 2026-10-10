@@ -33,6 +33,31 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
   assert.equal(JSON.stringify(details), before);
 });
 
+test("expanded preview reuses layouts and switches columns only at responsive breakpoints", () => {
+  let tableThemeCalls = 0;
+  const countingTheme = { fg: (token, text) => {
+    if (token === "muted" || token === "toolOutput") tableThemeCalls++;
+    return text;
+  } };
+  const view = todoResultView(details, true, false, false, "c", countingTheme, "");
+  for (const width of [80, 70, 60, 59, 30, 20, 19, 12, 60, 80, 120]) {
+    const before = tableThemeCalls;
+    const lines = view.render(width);
+    assert.ok(tableThemeCalls > before, "a resized layout refreshes table styling");
+    assert.ok(lines.every(line => visibleWidth(line) <= Math.min(100, width)));
+    assert.match(lines[1], /Todo/);
+    assert.equal(/\bID\b/.test(lines[1]), width >= 20);
+    assert.equal(/State/.test(lines[1]), width >= 60);
+    const after = tableThemeCalls;
+    assert.deepEqual(view.render(width), lines);
+    assert.equal(tableThemeCalls, after, "same-width rendering reuses table styling");
+  }
+  const capped = view.render(120);
+  const after = tableThemeCalls;
+  assert.deepEqual(view.render(110), capped);
+  assert.equal(tableThemeCalls, after, "reading-width cap retains the same layout");
+});
+
 test("partial, failed, unavailable and empty states are honest; invalidation refreshes theme", () => {
   assert.match(plain(todoResultView(details, true, true, false, "c", theme, "")), /Updating/);
   assert.match(plain(todoResultView(details, true, true, false, "c", theme, "")), /after final result/);
@@ -43,10 +68,15 @@ test("partial, failed, unavailable and empty states are honest; invalidation ref
   let color = "\x1b[31m";
   const activeTheme = { fg: (_token, text) => `${color}${text}\x1b[39m` };
   const view = todoResultView(details, true, false, false, "c", activeTheme, "");
-  assert.ok(view.render(80).some(line => line.includes("\x1b[31m")));
+  const before = view.render(80);
+  assert.ok(before[1].includes("\x1b[31m"));
   color = "\x1b[32m";
   view.invalidate();
-  assert.ok(view.render(80).every(line => !line.includes("\x1b[31m")));
+  const after = view.render(80);
+  assert.ok(after.every(line => !line.includes("\x1b[31m")));
+  assert.ok(after[1].includes("\x1b[32m"), "table header uses refreshed styling");
+  assert.ok(after[2].includes("\x1b[32m"), "table row uses refreshed styling");
+  assert.deepEqual(after.map(stripTerminalSequences), before.map(stripTerminalSequences));
 });
 
 test("registered renderer and detail command validate optional result errors", async () => {

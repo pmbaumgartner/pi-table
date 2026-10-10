@@ -38,6 +38,7 @@ export function todoResultView(d: Details | undefined, expanded: boolean, partia
       cell: text => theme.fg("toolOutput", text),
     },
   });
+  let currentColumns = columns;
   return {
     invalidate: () => table.invalidate(),
     render: available => {
@@ -49,7 +50,12 @@ export function todoResultView(d: Details | undefined, expanded: boolean, partia
       if (!expanded) return lines;
       if (failed || d?.error || !d) lines.push(line(d?.error ?? (fallback || "No structured result yet")));
       if (d) {
-        table.setColumns(width >= 60 ? columns : width >= 20 ? compactColumns : narrowColumns);
+        const nextColumns = width >= 60 ? columns : width >= 20 ? compactColumns : narrowColumns;
+        // Only breakpoint crossings change columns; retain the Table layout cache.
+        if (nextColumns !== currentColumns) {
+          table.setColumns(nextColumns);
+          currentColumns = nextColumns;
+        }
         lines.push(...table.render(width));
         lines.push(line(`${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; ${width < 60 ? "columns hidden; " : ""}preview only`));
       }
