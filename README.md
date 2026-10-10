@@ -187,6 +187,13 @@ Columns may specify a positive safe integer `width` in terminal columns, excludi
 
 Output is content-sized by default. Natural widths use the longest normalized individual header/cell line (hidden headers do not contribute). After reserving fixed widths, minima, padding and border overhead, available space is distributed proportionally toward capped natural widths, with largest-remainder ties resolved in column order. `expand: true` distributes any remaining surplus by grow weight among automatic columns, respecting caps; `grow: 0` opts out only of surplus, not natural sizing. Columns are never dropped or shrunk below their minima. If fixed widths, minima, padding and borders cannot fit, a `Needs width N` notice, ellipsized with `…` when clipped, is rendered instead. Width zero or no columns returns no lines. With no rows, enabled headers are followed by `emptyText` (default `"No rows"`). Empty normalized text suppresses the message. Each explicit message line is ellipsized to the actual allocated table width, not the terminal width. The host owns row order and redraw scheduling.
 
+The table deliberately uses the single-cell `…` rather than Pi's default `...`:
+it leaves more identifying text visible in narrow compact columns (for example,
+a four-cell time field). Cells, empty messages and clipped minimum-width notices
+share this marker. Host-level captions, hints and footer text still use Pi's
+default truncation; the difference is intentional, not a separate configurable
+ellipsis policy.
+
 As a final safety bound, assembled lines are clipped at grapheme boundaries if
 joining unusual combining clusters to padding or neighboring cells increases
 their visible width beyond the supplied render width.
