@@ -6,7 +6,7 @@ The library itself registers nothing. No chat or tool-result event interception
 is used. The adapter deliberately overrides that tool's result renderer for list
 calls; it delegates other actions and tools to the existing renderer.
 
-From this checkout:
+From a repository checkout (after `npm ci`):
 
 ```sh
 npm run build
@@ -14,6 +14,22 @@ pi --no-extensions \
   --extension ./node_modules/@earendil-works/pi-coding-agent/examples/extensions/todo.ts \
   --extension ./examples/tool-result.ts
 ```
+
+From a consumer project with the local tarball installed in
+`node_modules/@local/pi-table`, the library is already built. The examples need
+Pi coding-agent/TUI 1.1.0 or newer; install Pi locally if needed, then run from
+the consumer project root:
+
+```sh
+npm install --save-dev @earendil-works/pi-coding-agent@1.1.0
+npx pi --no-extensions \
+  --extension ./node_modules/@earendil-works/pi-coding-agent/examples/extensions/todo.ts \
+  --extension ./node_modules/@local/pi-table/examples/tool-result.ts
+```
+
+Use equivalent absolute paths for other installation layouts. The adapter and
+its support files are bundled in the local tarball; `todo.ts` comes from the
+separately installed Pi package.
 
 Explicitly loading `todo.ts` supplies the domain operation, not a table tool.
 Ask Pi to add several todos (including a long or multiline value), then list
@@ -58,6 +74,6 @@ and error state. Rendering recomputes responsive columns, and `invalidate()`
 clears Table's cached themed cells; theme callbacks read the injected current
 Theme. Pi retains its default tool shell and call renderer.
 
-Focused checks: `node --test test/tool-result.test.mjs` (after `npm run build`),
-or `npm run check`. Tests cover bounded collapse/expansion, resize down/back,
+Focused checks in a repository checkout: `node --test test/tool-result.test.mjs`
+(after `npm run build`), or `npm run check`. Tests are not included in the tarball. Tests cover bounded collapse/expansion, resize down/back,
 partial/failure/empty states, theme invalidation, and exact full detail retrieval.

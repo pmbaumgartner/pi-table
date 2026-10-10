@@ -329,13 +329,31 @@ resources and needs no disposal hook.
 
 ## Integration examples
 
-Build before loading the examples: their shared fixture imports `Table` through
-the package's public `@local/pi-table` entry point, not `src/`.
+The local tarball includes `docs/` and `examples/`, including the shared example
+support files. Examples import the public `@local/pi-table` entry point, not
+`src/`. They require Pi coding-agent/TUI 1.1.0 or newer; the coding agent is not
+installed as a dependency of this library.
+
+From a repository checkout, install development dependencies and build first:
 
 ```sh
+npm ci
 npm run build
 pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 ```
+
+From a consumer project with the local tarball already installed in
+`node_modules/@local/pi-table`, no build is needed. Install Pi locally if needed,
+then load the bundled examples from that project root:
+
+```sh
+npm install --save-dev @earendil-works/pi-coding-agent@1.1.0
+npx pi --extension ./node_modules/@local/pi-table/examples/widget.ts \
+  --extension ./node_modules/@local/pi-table/examples/custom-screen.ts
+```
+
+Use equivalent absolute paths for other installation layouts. These commands
+opt into example commands and lifecycle behavior; importing the library does not.
 
 - `/table-demo` shows simulated Build/Tests work, updating once per second and
   restarting every 12 seconds. Its wrapper embeds the table in a Pi `Container`.
@@ -358,8 +376,8 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 
 See [the opt-in tool-result recipe](docs/tool-result.md) for a collapsed summary,
 bounded responsive Table preview and full-value detail dialog using Pi’s shipped
-`todo` example. Load `examples/tool-result.ts` explicitly; library imports register
-nothing.
+`todo` example. The recipe includes separate checkout and installed-tarball
+loading commands; library imports register nothing.
 
 Both commands require `ctx.mode === "tui"`; `hasUI` alone would also allow RPC.
 Responsive layouts are the recommended starting point. Both examples use
