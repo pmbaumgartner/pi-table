@@ -1,10 +1,17 @@
-import { rawKeyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { DynamicBorder, rawKeyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { sortRows, type RowSortOptions } from "@local/pi-table";
 import { createTaskTable, taskColumns, taskColumnDefinitions, taskReadingWidth, taskViewportWidth } from "./task-table.js";
 import type { Task } from "./task-table.js";
 import type { TablePage } from "./height-paging.js";
 import { fitTablePages } from "./height-paging.js";
+
+// Match Pi's overlay clamping, including its one-cell minimum on tiny terminals.
+const screenMargin = { top: 1, bottom: 1, left: 2, right: 2 };
+const screenWidth = (columns: number) => taskViewportWidth(Math.max(1, columns - screenMargin.left - screenMargin.right));
+const screenHeight = (rows: number) => Math.max(1, rows - screenMargin.top - screenMargin.bottom);
+// Caption, two native boundaries, and one control line (no nested table frame).
+const screenChromeHeight = 4;
 
 /** Build first, then load with pi --extension ./examples/custom-screen.ts. */
 export default function customScreenExample(pi: ExtensionAPI): void {
@@ -51,8 +58,9 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           }
           return line;
         };
-        let width = taskViewportWidth(tui.terminal.columns);
-        let height = tui.terminal.rows;
+        const boundary = new DynamicBorder(text => ctx.ui.theme.fg("border", text));
+        let width = screenWidth(tui.terminal.columns);
+        let height = screenHeight(tui.terminal.rows);
         let lines: string[] = [];
         let ordered = rows;
         let pages: TablePage[] = [];
@@ -65,7 +73,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
             return;
           }
           const hints = [truncateToWidth(controls(), width)];
-          const tableBudget = height - 1 - hints.length;
+          const tableBudget = height - screenChromeHeight;
           if (tableBudget < 1) {
             lines = [close];
             if (height >= 2) lines.push(truncateToWidth("Resize to view tasks", width));
@@ -76,14 +84,14 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           const caption = truncateToWidth(ctx.ui.theme.style(`${labels[sortIndex]} · page ${page + 1}/${pageCount} · Task inspection`, { fg: "accent", bold: true }), width);
           const body = selected.fits ? table.render(width)
             : [truncateToWidth(`Row cannot fit; resize or ${hint("tui.select.pageUp", "previous")}  ${hint("tui.select.pageDown", "next")}`, width)];
-          lines = [caption, ...body, ...hints];
+          lines = [...boundary.render(width), caption, ...body, ...hints, ...boundary.render(width)];
         };
         const preparePages = () => {
           const sort = sorts[sortIndex];
           ordered = sort ? sortRows(rows, taskColumnDefinitions, sort) : rows;
           if (width > 0 && Number.isSafeInteger(height) && height >= 1) {
             table.setColumns(taskColumns(width));
-            const budget = Math.max(0, height - 2);
+            const budget = Math.max(0, height - screenChromeHeight);
             pages = fitTablePages(table, ordered, width, budget);
             pageCount = pages.length;
             page = Math.min(page, pageCount - 1);
@@ -96,16 +104,16 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           prepareLines();
         };
         prepareViewport = (nextWidth, nextHeight) => {
-          const effectiveWidth = taskViewportWidth(nextWidth);
-          if (closed || (width === effectiveWidth && Object.is(height, nextHeight))) return;
+          const effectiveWidth = screenWidth(nextWidth);
+          const effectiveHeight = screenHeight(nextHeight);
+          if (closed || (width === effectiveWidth && Object.is(height, effectiveHeight))) return;
           width = effectiveWidth;
-          height = nextHeight;
+          height = effectiveHeight;
           preparePages();
         };
         preparePages();
 
-        // The margin-free overlay is clamped by Pi to the available width.
-        // Apply the same reading cap before measurement, including on resize.
+        // Keep measurement aligned with host margin clamping on first draw and resize.
         return {
           render: () => lines.slice(),
           invalidate,
@@ -133,7 +141,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
       }, {
         overlay: true,
         overlayOptions: {
-          width: taskReadingWidth, maxHeight: "100%", margin: 0, anchor: "top-left",
+          width: taskReadingWidth, maxHeight: "100%", margin: screenMargin, anchor: "center",
           visible: (width, height) => { prepareViewport(width, height); return true; },
         },
       });

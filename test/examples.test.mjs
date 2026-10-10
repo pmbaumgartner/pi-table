@@ -254,7 +254,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
     "tui.select.pageDown": "ctrl+d",
     "tui.select.cancel": "ctrl+x",
   });
-  const terminal = { columns: 80, rows: 10 };
+  const terminal = { columns: 80, rows: 14 };
   let viewport;
   let overlayWidth;
   const draw = (width = terminal.columns) => {
@@ -278,11 +278,13 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   const open = commands.get("table-screen");
   const pending = open("", ctx);
   assert.equal(overlayWidth, 100, "host overlay geometry uses the shared reading cap");
-  const ordinary = draw(100);
+  const firstDraw = component.render(76);
+  assert.deepEqual(draw(80), firstDraw, "initial measurement already subtracts overlay insets");
+  const ordinary = draw(104);
   assert.deepEqual(draw(200), ordinary, "wide viewport shares caption, controls and page geometry");
   assert.ok(ordinary.every(line => visibleWidth(line) <= 100));
   component.handleInput("\x04");
-  const secondPage = draw(100);
+  const secondPage = draw(104);
   assert.match(secondPage.join("\n"), /Multiline task detail/);
   assert.deepEqual(draw(200), secondPage, "paging and rendering agree at the capped width");
   component.handleInput("\x15");
@@ -290,25 +292,25 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
     const lines = draw(width).map(stripTerminalSequences);
     const header = lines.find(line => /\bStatus\b/.test(line));
     assert.ok(header);
-    assert.equal(/\bTime\b/.test(header), width >= 80);
-    assert.ok(lines.length <= terminal.rows);
-    assert.ok(lines.every(line => visibleWidth(line) <= Math.min(width, 100)));
+    assert.equal(/\bTime\b/.test(header), width >= 84);
+    assert.ok(lines.length <= Math.max(1, terminal.rows - 2));
+    assert.ok(lines.every(line => visibleWidth(line) <= Math.min(Math.max(1, width - 4), 100)));
   }
   const initial = draw(80);
   const copy = component.render(80);
   copy.length = 0;
   assert.deepEqual(component.render(80), initial, "render returns defensive prepared output");
   terminal.columns = 40;
-  terminal.rows = 30;
+  terminal.rows = 34;
   assert.deepEqual(component.render(80), initial, "render alone does not change prepared viewport");
-  terminal.rows = 10;
-  assert.deepEqual(draw(0), []);
+  terminal.rows = 14;
+  assert.ok(draw(0).every(line => visibleWidth(line) <= 1));
   const narrow = draw(40).map(stripTerminalSequences);
   const expectedHint = "ctrl+x close  s sort: task ascending";
-  assert.equal(narrow.at(-1), stripTerminalSequences(expectedHint));
+  assert.equal(narrow.at(-2), stripTerminalSequences(expectedHint));
   assert.equal(narrow.filter(line => /ctrl\+[udx]/.test(line)).length, 1, "hints stay on one row at 40 columns");
-  assert.equal(narrow.length, 9, "one hint row leaves six task rows in the height budget");
-  assert.match(narrow.at(-2), /Task 06/);
+  assert.equal(narrow.length, 11, "margins, caption, two rules and hints leave six whole task rows");
+  assert.match(narrow.at(-3), /Task 06/);
   assert.ok(component.render(40).every(line => visibleWidth(line) <= 40));
   draw(80);
   assert.match(screenText(), /page 1\/4/);
@@ -325,28 +327,28 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   assert.match(screenText(), /Task 07/);
   for (let i = 0; i < 30; i++) { component.handleInput("\x04"); screenText(); }
   assert.match(screenText(), /page 4\/4/);
-  terminal.rows = 30;
+  terminal.rows = 34;
   assert.match(screenText(), /page 1\/1/, "resize clamps the selected page before rendering");
-  terminal.rows = 10;
+  terminal.rows = 14;
   assert.match(screenText(), /page 1\/4/);
   component.handleInput("\x04");
   component.handleInput("s");
-  assert.match(screenText(), /^task ascending/);
+  assert.match(screenText(), /^─+\ntask ascending/);
   assert.match(screenText(), /page 1\/4/);
   assert.match(screenText(), /Task 01/);
   component.handleInput("s");
-  assert.match(screenText(), /^task descending/);
+  assert.match(screenText(), /^─+\ntask descending/);
   assert.match(screenText(), /page 1\/\d+/);
   assert.ok(screenText().indexOf("Task 24") < screenText().indexOf("Task 23"));
   component.handleInput("s");
-  assert.match(screenText(), /^time ascending/);
+  assert.match(screenText(), /^─+\ntime ascending/);
   assert.match(screenText(), /page 1\/\d+/);
   assert.ok(screenText().indexOf("Task 01") < screenText().indexOf("Task 10"));
   draw(40); // Time is hidden, but its full sorting definition remains available.
   component.handleInput("s");
   const hiddenTimeSort = draw(40).map(stripTerminalSequences).join("\n");
   assert.doesNotMatch(hiddenTimeSort, /\bTime\b/);
-  assert.match(hiddenTimeSort, /^time descending · page 1/);
+  assert.match(hiddenTimeSort, /^─+\ntime descending · page 1/);
   assert.ok(hiddenTimeSort.includes("Task 23") && hiddenTimeSort.includes("Task 05"));
   assert.ok(hiddenTimeSort.indexOf("Task 23") < hiddenTimeSort.indexOf("Task 05"));
   assert.match(screenText(), /page 1\/\d+/);
@@ -355,7 +357,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   let previousCaption;
   while (true) {
     const rendered = screenText();
-    const caption = rendered.split("\n")[0];
+    const caption = rendered.split("\n")[1];
     if (caption === previousCaption) break;
     previousCaption = caption;
     sortedNames.push(...rendered.matchAll(/Task (\d{2})/g));
@@ -371,27 +373,27 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   assert.match(screenText(), /page 1\/4/);
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
-  assert.ok(draw(80)[0].includes("\x1b[32m"), "caption rebuilds from the live theme on invalidation");
+  assert.ok(draw(80)[1].includes("\x1b[32m"), "caption rebuilds from the live theme on invalidation");
   for (const [width, height] of [[200, 12], [120, 12], [80, 12], [60, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
     terminal.rows = height;
     const lines = draw(width);
-    assert.ok(lines.length <= height);
-    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    assert.ok(lines.length <= Math.max(1, height - 2));
+    assert.ok(lines.every(line => visibleWidth(line) <= Math.min(Math.max(1, width - 4), 100)));
     if (width >= 20) assert.match(lines.map(stripTerminalSequences).join("\n"), /ctrl\+x close/);
     if (width >= 20 && height >= 12) assert.match(lines.join("\n"), /Task 01/);
   }
   assert.match(screenText(), /Task 01/);
-  terminal.rows = 2;
+  terminal.rows = 4;
   assert.match(draw(80).join("\n"), /Resize to view tasks/);
   terminal.rows = 1;
   assert.ok(draw(1).every(line => visibleWidth(line) <= 1));
   terminal.rows = undefined;
   assert.match(screenText(), /host height unavailable/);
-  terminal.rows = 10;
+  terminal.rows = 14;
   draw(40);
   ui.theme = { style: value => `\x1b[35m${value}`, fg: (_color, value) => value };
   component.invalidate();
-  assert.ok(draw(40)[0].includes("\x1b[35m"), "narrow caption uses the replacement theme");
+  assert.ok(draw(40)[1].includes("\x1b[35m"), "narrow caption uses the replacement theme");
   assert.ok(draw(80).some(line => line.includes("\x1b[35m")));
   component.handleInput("\x18");
   component.handleInput("\x18");
@@ -428,17 +430,17 @@ test("inspection reserves full default and multiple cancel hints before secondar
       mode: "tui", ui: { theme: plainTheme, notify: () => {},
         custom: (factory, options) => new Promise(resolve => {
           viewport = options.overlayOptions.visible;
-          component = factory({ terminal: { columns: 80, rows: 10 }, requestRender: () => {} },
+          component = factory({ terminal: { columns: 80, rows: 14 }, requestRender: () => {} },
             plainTheme, bindings, resolve);
         }),
       },
     });
     for (const width of [visibleWidth(close), visibleWidth(close) + 2, 60, 80, 120]) {
-      viewport(width, 10);
+      viewport(width + 4, 14);
       const lines = component.render(width).map(stripTerminalSequences);
-      assert.ok(lines.at(-1).startsWith(close), `full close instruction at ${width}`);
+      assert.ok(lines.at(-2).startsWith(close), `full close instruction at ${width}`);
       assert.ok(lines.every(line => visibleWidth(line) <= width));
-      if (width <= visibleWidth(close) + 2) assert.equal(lines.at(-1), close);
+      if (width <= visibleWidth(close) + 2) assert.equal(lines.at(-2), close);
     }
     component.handleInput("\x1b");
     await pending;
