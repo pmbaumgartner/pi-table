@@ -1,5 +1,5 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { matchesKey, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { rawKeyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { createTaskTable, taskColumns } from "./task-table.js";
 import type { Task } from "./task-table.js";
 import type { TablePage } from "./height-paging.js";
@@ -24,8 +24,13 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         let byTime = false;
         let closed = false;
         const table = createTaskTable(() => ctx.ui.theme);
-        const closeKeys = keybindings.getKeys("tui.select.cancel").join(" / ");
-        const controls = new Text(`q: close (${closeKeys})\nn/p: next/previous · s: sort`, 0, 0);
+        const hint = (action: "tui.select.pageUp" | "tui.select.pageDown" | "tui.select.cancel", label: string) =>
+          rawKeyHint(keybindings.getKeys(action).join("/"), label);
+        const closeHint = () => hint("tui.select.cancel", "close");
+        const controls = () => [
+          hint("tui.select.pageUp", "previous"), hint("tui.select.pageDown", "next"),
+          rawKeyHint("s", "sort"), closeHint(),
+        ].join("  ");
         let width = tui.terminal.columns;
         let height = tui.terminal.rows;
         let lines: string[] = [];
@@ -34,12 +39,12 @@ export default function customScreenExample(pi: ExtensionAPI): void {
 
         const prepareLines = () => {
           if (width === 0) { lines = []; return; }
-          const close = width < 8 ? "q" : "q: close";
+          const close = truncateToWidth(closeHint(), width);
           if (!Number.isSafeInteger(height) || height < 1) {
-            lines = [width < 8 ? close : truncateToWidth("q: close · host height unavailable", width)];
+            lines = [truncateToWidth(`${closeHint()}  host height unavailable`, width)];
             return;
           }
-          const hints = controls.render(width);
+          const hints = [truncateToWidth(controls(), width)];
           const tableBudget = height - 1 - hints.length;
           if (tableBudget < 1) {
             lines = [close];
@@ -50,14 +55,14 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           table.setRows(ordered.slice(selected.start, selected.end));
           const caption = truncateToWidth(`Task inspection · page ${page + 1}/${pageCount} · ${byTime ? "time descending" : "task order"}`, width);
           const body = selected.fits ? table.render(width)
-            : [truncateToWidth("Row cannot fit; resize or n/p", width)];
+            : [truncateToWidth(`Row cannot fit; resize or ${hint("tui.select.pageUp", "previous")}  ${hint("tui.select.pageDown", "next")}`, width)];
           lines = [caption, ...body, ...hints];
         };
         const preparePages = () => {
           ordered = byTime ? [...rows].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)) : rows;
           if (width > 0 && Number.isSafeInteger(height) && height >= 1) {
             table.setColumns(taskColumns(width));
-            const budget = Math.max(0, height - 1 - controls.render(width).length);
+            const budget = Math.max(0, height - 2);
             pages = fitTablePages(table, ordered, width, budget);
             pageCount = pages.length;
             page = Math.min(page, pageCount - 1);
@@ -67,7 +72,6 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         const invalidate = () => {
           if (closed) return;
           table.invalidate();
-          controls.invalidate();
           prepareLines();
         };
         prepareViewport = (nextWidth, nextHeight) => {
@@ -85,13 +89,13 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           invalidate,
           handleInput: data => {
             if (closed) return;
-            if (keybindings.matches(data, "tui.select.cancel") || matchesKey(data, "q")) {
+            if (keybindings.matches(data, "tui.select.cancel")) {
               closed = true;
               done();
               return;
             }
-            if (keybindings.matches(data, "tui.select.pageUp") || matchesKey(data, "p")) page = Math.max(0, page - 1);
-            else if (keybindings.matches(data, "tui.select.pageDown") || matchesKey(data, "n")) page = Math.min(pageCount - 1, page + 1);
+            if (keybindings.matches(data, "tui.select.pageUp")) page = Math.max(0, page - 1);
+            else if (keybindings.matches(data, "tui.select.pageDown")) page = Math.min(pageCount - 1, page + 1);
             else if (matchesKey(data, "s")) {
               byTime = !byTime;
               page = 0;

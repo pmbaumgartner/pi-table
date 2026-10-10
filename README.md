@@ -216,11 +216,11 @@ pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 - `/table-demo clear` stops the timer and removes the widget. Re-running the
   command replaces the previous widget; disposal and session shutdown also stop it.
 - `/table-screen` inspects 24 simulated tasks in a managed overlay, fitting whole
-  logical rows to the current height after reserving caption and wrapped controls.
-  Use `p`/`n` previous/next keys or configured page bindings (Page Up/Down by default).
+  logical rows to the current height after reserving a caption and one key-hint line.
+  Use configured page bindings (Page Up/Down by default) for previous/next pages.
   `s` toggles descending elapsed-time sorting and resets to page one. Sorting and
-  slicing belong to the host. Use `q` or the displayed close binding (Escape by
-  default). The host wrapper handles
+  slicing belong to the host. Use the displayed cancel bindings (Escape/Ctrl+C by
+  default) to close. The host wrapper handles
   input and calls Pi's completion callback; the table owns neither input nor closing.
   Completion restores the editor and posts a notification.
 
@@ -280,9 +280,9 @@ costs, without splitting rows. It deliberately serves a small dataset, not large
 lists. The margin-free full-terminal overlay (`width`/`maxHeight: "100%"`) supplies
 a height budget via public `tui.terminal.rows`. This is not a valid
 budget for ordinary custom screens or nested components. If a row cannot fit,
-inspection shows a notice; if controls consume the budget, it retains `q: close`
-and a resize notice when space permits. At extreme widths text cannot all be
-visible, but `q` and configured cancellation remain active. Unknown host height
+inspection shows a notice; if controls consume the budget, it retains the configured
+close hint and a resize notice when space permits. At extreme widths text cannot all be
+visible, but configured cancellation remains active. Unknown host height
 produces a close/recovery notice, not a claim of bounded paging.
 
 ## Design principles

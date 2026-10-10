@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { KeybindingsManager, TUI_KEYBINDINGS, stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
 
 const jiti = createJiti(import.meta.url);
@@ -204,16 +205,18 @@ test("height paging fits complete multiline rows and frame, isolating oversized 
 });
 
 test("inspection fits host height, pages, sorts, closes and reopens", async () => {
+  initTheme("dark", false);
   const { commands } = registration(screenExample);
   let component;
   let complete;
   let completions = 0;
   let renders = 0;
   let notifications = 0;
-  const bindings = {
-    getKeys: action => [action],
-    matches: (data, action) => data === action,
-  };
+  const bindings = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.pageUp": "ctrl+u",
+    "tui.select.pageDown": "ctrl+d",
+    "tui.select.cancel": "ctrl+x",
+  });
   const terminal = { columns: 80, rows: 10 };
   let viewport;
   const draw = (width = terminal.columns) => {
@@ -244,32 +247,38 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   assert.deepEqual(component.render(80), initial, "render alone does not change prepared viewport");
   terminal.rows = 10;
   assert.deepEqual(draw(0), []);
-  draw(40);
+  const narrow = draw(40).map(stripTerminalSequences);
+  const expectedHint = truncateToWidth("ctrl+u previous  ctrl+d next  s sort  ctrl+x close", 40);
+  assert.equal(narrow.at(-1), stripTerminalSequences(expectedHint));
+  assert.equal(narrow.filter(line => /ctrl\+[udx]/.test(line)).length, 1, "hints stay on one row at 40 columns");
+  assert.equal(narrow.length, 9, "one hint row leaves six task rows in the height budget");
+  assert.match(narrow.at(-2), /Task 06/);
   assert.ok(component.render(40).every(line => visibleWidth(line) <= 40));
   draw(80);
-  assert.match(screenText(), /page 1\/5/);
+  assert.match(screenText(), /page 1\/4/);
   assert.match(screenText(), /Task 01/);
   assert.doesNotMatch(screenText(), /Task 07/);
-  component.handleInput("n");
-  assert.match(screenText(), /page 2\/5/);
+  assert.match(screenText(), /ctrl\+u previous  ctrl\+d next  s sort  ctrl\+x close/);
+  component.handleInput("\x04");
+  assert.match(screenText(), /page 2\/4/);
   assert.match(screenText(), /Multiline task detail/);
-  component.handleInput("p");
-  assert.match(screenText(), /page 1\/5/);
-  component.handleInput("tui.select.pageDown");
-  assert.match(screenText(), /page 2\/5/);
+  component.handleInput("\x15");
+  assert.match(screenText(), /page 1\/4/);
+  component.handleInput("\x04");
+  assert.match(screenText(), /page 2\/4/);
   assert.match(screenText(), /Task 07/);
-  for (let i = 0; i < 30; i++) { component.handleInput("tui.select.pageDown"); screenText(); }
-  assert.match(screenText(), /page 5\/5/);
+  for (let i = 0; i < 30; i++) { component.handleInput("\x04"); screenText(); }
+  assert.match(screenText(), /page 4\/4/);
   terminal.rows = 30;
   assert.match(screenText(), /page 1\/1/, "resize clamps the selected page before rendering");
   terminal.rows = 10;
-  assert.match(screenText(), /page 1\/5/);
+  assert.match(screenText(), /page 1\/4/);
   component.handleInput("s");
   assert.match(screenText(), /page 1\/\d+.*time descending/);
   assert.ok(screenText().indexOf("Task 23") < screenText().indexOf("Task 05"));
   component.handleInput("s");
-  for (let i = 0; i < 5; i++) component.handleInput("tui.select.pageUp");
-  assert.match(screenText(), /page 1\/5.*task order/);
+  for (let i = 0; i < 5; i++) component.handleInput("\x15");
+  assert.match(screenText(), /page 1\/4.*task order/);
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
   assert.ok(draw(80).some(line => line.includes("\x1b[32m")));
@@ -278,12 +287,12 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
     const lines = draw(width);
     assert.ok(lines.length <= height);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    assert.match(lines.map(stripTerminalSequences).join("\n"), /q: close/);
+    if (width >= 80) assert.match(lines.map(stripTerminalSequences).join("\n"), /ctrl\+x close/);
     if (width >= 20 && height >= 12) assert.match(lines.join("\n"), /Task 01/);
   }
   assert.match(screenText(), /Task 01/);
   terminal.rows = 1;
-  assert.deepEqual(draw(1), ["q"]);
+  assert.ok(draw(1).every(line => visibleWidth(line) <= 1));
   terminal.rows = undefined;
   assert.match(screenText(), /host height unavailable/);
   terminal.rows = 10;
@@ -292,8 +301,8 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   component.invalidate();
   assert.ok(draw(40).some(line => line.includes("\x1b[35m")));
   assert.ok(draw(80).some(line => line.includes("\x1b[35m")));
-  component.handleInput("tui.select.cancel");
-  component.handleInput("tui.select.cancel");
+  component.handleInput("\x18");
+  component.handleInput("\x18");
   await pending;
   assert.equal(completions, 1);
   assert.equal(notifications, 1);
@@ -302,11 +311,11 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   viewport(20, 2);
   component.invalidate();
   assert.deepEqual(component.render(80), closedLines, "late viewport and invalidation leave disposed screen alone");
-  component.handleInput("tui.select.pageDown");
+  component.handleInput("\x04");
   assert.equal(renders, renderCount, "closed screen ignores late input");
   const reopened = open("", ctx);
-  assert.match(screenText(), /page 1\/5.*task order/);
-  component.handleInput("q");
+  assert.match(screenText(), /page 1\/4.*task order/);
+  component.handleInput("\x18");
   await reopened;
   assert.equal(completions, 2);
   await open("", { mode: "rpc", ui });
