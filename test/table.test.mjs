@@ -340,7 +340,7 @@ test("selection reserves width for null and out-of-range indices, empty content 
   table.setRows([]);
   assert.deepEqual(table.render(9), ["  No rows"]);
   table.setOptions({ columns: [{ id: "a", header: "", value: row => row, width: 12 }], rows: ["x"], padding: 0, selection: { rowIndex: 0, focused: true } });
-  assert.deepEqual(table.render(13), ["Needs width …"]);
+  assert.deepEqual(table.render(13), ["Needs widt..."]);
   for (const width of [1, 2, 3, 13]) {
     assert.ok(table.render(width).every(line => visibleWidth(line) <= width));
     assert.equal(table.measure(width).height, table.render(width).length);

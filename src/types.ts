@@ -30,7 +30,7 @@ export interface TableColumn<Row> {
   /** Finite nonnegative surplus weight (default 1); zero still gets natural sizing. */
   grow?: number;
   align?: Alignment;
-  /** Default wrap; ellipsis truncates each explicit line with … . */
+  /** Default wrap; ellipsis truncates each explicit line with Pi's default ... . */
   overflow?: CellOverflow;
 }
 

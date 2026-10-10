@@ -15,7 +15,7 @@ function wrapLine(text: string, width: number): string[] {
 
 function ellipsize(text: string, width: number): string {
   // Pi truncation adds SGR resets even to plain input; measurement stays literal.
-  return normalizeCellText(truncateToWidth(text, width, "…"));
+  return normalizeCellText(truncateToWidth(text, width));
 }
 
 /** Layout literal data first, then decorate physical cell segments. */

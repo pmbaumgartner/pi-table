@@ -53,8 +53,8 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
     seconds: 123456,
   }]);
   const wide = view.render(80).map(stripTerminalSequences).join("\n");
-  assert.match(wide, /Runnin…/);
-  assert.match(wide, /123…/);
+  assert.match(wide, /Runn\.\.\./);
+  assert.match(wide, /1\.\.\./);
   assert.match(wide, /第二行/);
   const count = headers;
   view.render(80);
@@ -63,7 +63,7 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
   assert.ok(narrow.length > view.render(80).length, "primary names wrap at narrow widths");
   assert.match(narrow.map(stripTerminalSequences).join("\n"), /第二行/);
   assert.ok(narrow.every(line => visibleWidth(line) <= 40));
-  assert.equal(view.render(9).map(stripTerminalSequences).join("\n"), "Needs wi…");
+  assert.equal(view.render(9).map(stripTerminalSequences).join("\n"), "Needs ...");
   assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
   table.setRows([{ id: "new", name: "New task", status: "Done", seconds: 4 }]);
   assert.match(view.render(40).map(stripTerminalSequences).join("\n"), /New task\s+Done/);
