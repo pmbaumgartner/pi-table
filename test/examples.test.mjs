@@ -15,7 +15,7 @@ const text = component => component.render(80).map(stripTerminalSequences).join(
 
 function checkResponsive(component, primary) {
   // Cross both boundaries down and back; headers must recover with the rows.
-  for (const width of [120, 80, 79, 60, 40, 39, 20, 9, 0, 40, 80, 120]) {
+  for (const width of [200, 120, 80, 79, 60, 40, 39, 20, 9, 0, 40, 80, 120, 200]) {
     const lines = component.render(width);
     assert.ok(lines.every(line => visibleWidth(line) <= width), `bounded at ${width}`);
     const plain = lines.map(stripTerminalSequences).join("\n");
@@ -30,6 +30,18 @@ function checkResponsive(component, primary) {
     else assert.match(plain, /^Needs/m);
   }
 }
+
+test("task view caps reading width without capping the underlying Table", () => {
+  const table = createTaskTable();
+  const view = taskTableView(table);
+  const capped = view.render(100);
+  assert.deepEqual(view.render(200), capped);
+  assert.ok(capped.every(line => visibleWidth(line) <= 100));
+  assert.match(capped.join("\n"), /Build\s+Running\s+0s/);
+  assert.ok(table.render(200).some(line => visibleWidth(line) === 200),
+    "core expand remains consumer-controlled");
+  checkResponsive(view, /Build/);
+});
 
 test("responsive view preserves multiline names, compact ellipsis and render caching", () => {
   let headers = 0;
@@ -244,6 +256,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   });
   const terminal = { columns: 80, rows: 10 };
   let viewport;
+  let overlayWidth;
   const draw = (width = terminal.columns) => {
     terminal.columns = width;
     viewport(width, terminal.rows);
@@ -254,6 +267,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
     custom: (factory, options) => new Promise(resolve => {
       assert.equal(options.overlay, true);
       viewport = options.overlayOptions.visible;
+      overlayWidth = options.overlayOptions.width;
       complete = () => { completions++; component.dispose(); resolve(); };
       component = factory({ terminal, requestRender: () => renders++ }, plainTheme, bindings, complete);
     }),
@@ -263,6 +277,23 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   const ctx = { mode: "tui", ui };
   const open = commands.get("table-screen");
   const pending = open("", ctx);
+  assert.equal(overlayWidth, 100, "host overlay geometry uses the shared reading cap");
+  const ordinary = draw(100);
+  assert.deepEqual(draw(200), ordinary, "wide viewport shares caption, controls and page geometry");
+  assert.ok(ordinary.every(line => visibleWidth(line) <= 100));
+  component.handleInput("\x04");
+  const secondPage = draw(100);
+  assert.match(secondPage.join("\n"), /Multiline task detail/);
+  assert.deepEqual(draw(200), secondPage, "paging and rendering agree at the capped width");
+  component.handleInput("\x15");
+  for (const width of [200, 120, 80, 60]) {
+    const lines = draw(width).map(stripTerminalSequences);
+    const header = lines.find(line => /\bStatus\b/.test(line));
+    assert.ok(header);
+    assert.equal(/\bTime\b/.test(header), width >= 80);
+    assert.ok(lines.length <= terminal.rows);
+    assert.ok(lines.every(line => visibleWidth(line) <= Math.min(width, 100)));
+  }
   const initial = draw(80);
   const copy = component.render(80);
   copy.length = 0;
@@ -341,7 +372,7 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
   assert.ok(draw(80)[0].includes("\x1b[32m"), "caption rebuilds from the live theme on invalidation");
-  for (const [width, height] of [[120, 12], [80, 12], [60, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
+  for (const [width, height] of [[200, 12], [120, 12], [80, 12], [60, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
     terminal.rows = height;
     const lines = draw(width);
     assert.ok(lines.length <= height);

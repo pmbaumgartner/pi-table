@@ -41,6 +41,12 @@ export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
 const primaryColumns = taskColumnDefinitions.slice(0, 2);
 const nameColumn = taskColumnDefinitions.slice(0, 1);
 
+/** Consumer-owned reading width; pass available content width after any insets. */
+export const taskReadingWidth = 100;
+export function taskViewportWidth(availableWidth: number): number {
+  return Math.min(availableWidth, taskReadingWidth);
+}
+
 /** Consumer policy: elapsed time disappears below 80, status below 40. */
 export function taskColumns(width: number): readonly TableColumn<Task>[] {
   return width >= 80 ? taskColumnDefinitions : width >= 40 ? primaryColumns : nameColumn;
@@ -60,7 +66,8 @@ export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table
 export function taskTableView(table: Table<Task>): Component {
   let current: readonly TableColumn<Task>[] | undefined;
   return {
-    render: width => {
+    render: availableWidth => {
+      const width = taskViewportWidth(availableWidth);
       const next = taskColumns(width);
       // Only a breakpoint crossing changes columns; retain same-width caching.
       if (next !== current) {

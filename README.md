@@ -269,7 +269,11 @@ Responsive layouts are the recommended starting point. Both examples use
 `examples/task-table.ts`: task names are flexible (`minWidth: 8`, wrapping by
 default, `expand: true`), status is seven content columns, and elapsed time is
 four right-aligned content columns. Compact fields ellipsize each explicit line.
-The consumer uses the **width supplied to the component**, not terminal globals:
+The consumer caps the **available content width** at 100 columns with
+`taskViewportWidth`, keeping Status and Time near task names even on a 200-column
+terminal. This reading-width policy is shared by the widget and inspection overlay,
+not a global Table cap. Apply it after subtracting any panel insets; use the same
+effective width for column selection, measurement/paging and rendering:
 
 - At 80 columns and above, show Task, Status and Time.
 - Below 80 (including 60), remove Time first; retain Task and Status.
@@ -286,7 +290,8 @@ const table = createTaskTable(() => ctx.ui.theme);
 // taskColumns returns stable column sets for these example breakpoints.
 let current: readonly TableColumn<Task>[] | undefined;
 const view = {
-  render(width: number) {
+  render(availableWidth: number) {
+    const width = taskViewportWidth(availableWidth);
     const next = taskColumns(width);
     if (next !== current) {
       table.setColumns(next); // Invalidates only when the column set changes.
@@ -317,8 +322,11 @@ The table itself still needs no disposal hook.
 The inspection example demonstrates **paging, not scrolling or virtualization**.
 `examples/height-paging.ts` measures each candidate page, including header/frame
 costs, without splitting rows. It deliberately serves a small dataset, not large
-lists. The margin-free full-terminal overlay (`width`/`maxHeight: "100%"`) supplies
-a height budget via public `tui.terminal.rows`. This is not a valid
+lists. The margin-free overlay requests `taskReadingWidth` (100 columns), clamped
+by Pi to the terminal width, and `maxHeight: "100%"`. Its visibility callback
+supplies terminal dimensions; the shared width helper derives the same effective
+width for controls, captions, paging and table rendering. Public `tui.terminal.rows`
+supplies the height budget. This is not a valid
 budget for ordinary custom screens or nested components. If a row cannot fit,
 inspection shows a notice; if controls consume the budget, it retains the configured
 close hint and a resize notice when space permits. At extreme widths text cannot all be

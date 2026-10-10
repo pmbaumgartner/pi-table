@@ -1,7 +1,7 @@
 import { rawKeyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { sortRows, type RowSortOptions } from "@local/pi-table";
-import { createTaskTable, taskColumns, taskColumnDefinitions } from "./task-table.js";
+import { createTaskTable, taskColumns, taskColumnDefinitions, taskReadingWidth, taskViewportWidth } from "./task-table.js";
 import type { Task } from "./task-table.js";
 import type { TablePage } from "./height-paging.js";
 import { fitTablePages } from "./height-paging.js";
@@ -51,7 +51,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           }
           return line;
         };
-        let width = tui.terminal.columns;
+        let width = taskViewportWidth(tui.terminal.columns);
         let height = tui.terminal.rows;
         let lines: string[] = [];
         let ordered = rows;
@@ -96,15 +96,16 @@ export default function customScreenExample(pi: ExtensionAPI): void {
           prepareLines();
         };
         prepareViewport = (nextWidth, nextHeight) => {
-          if (closed || (width === nextWidth && Object.is(height, nextHeight))) return;
-          width = nextWidth;
+          const effectiveWidth = taskViewportWidth(nextWidth);
+          if (closed || (width === effectiveWidth && Object.is(height, nextHeight))) return;
+          width = effectiveWidth;
           height = nextHeight;
           preparePages();
         };
         preparePages();
 
-        // The full-terminal, margin-free overlay's visibility callback supplies
-        // its viewport before rendering, including after terminal resize.
+        // The margin-free overlay is clamped by Pi to the available width.
+        // Apply the same reading cap before measurement, including on resize.
         return {
           render: () => lines.slice(),
           invalidate,
@@ -132,7 +133,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
       }, {
         overlay: true,
         overlayOptions: {
-          width: "100%", maxHeight: "100%", margin: 0, anchor: "top-left",
+          width: taskReadingWidth, maxHeight: "100%", margin: 0, anchor: "top-left",
           visible: (width, height) => { prepareViewport(width, height); return true; },
         },
       });
