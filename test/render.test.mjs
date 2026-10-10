@@ -63,18 +63,18 @@ test("zero, false and nullish cells retain literal value semantics", () => {
 test("narrow layouts return a bounded notice and width zero returns no lines", () => {
   const table = new Table({ columns, rows: [{ name: "too long", count: 1000 }] });
   assert.deepEqual(table.render(0), []);
-  assert.deepEqual(table.render(11), ["Needs 12 c…"]);
+  assert.deepEqual(table.render(11), ["Needs widt…"]);
   assert.deepEqual(table.render(1), ["…"]);
   assert.deepEqual(table.render(12), [" Name     N ", " too …  10… "]);
   const required23 = new Table({
     columns: [{ id: "name", header: "Name", width: 21, value: row => row }],
     rows: [], emptyText: "",
   });
-  assert.deepEqual(required23.render(18), ["Needs 23 cells"]);
-  assert.deepEqual(required23.render(10), ["Needs 23 …"]);
+  assert.deepEqual(required23.render(18), ["Needs width 23"]);
+  assert.deepEqual(required23.render(10), ["Needs wid…"]);
   assert.deepEqual(required23.render(1), ["…"]);
   assert.deepEqual(required23.render(0), []);
-  assert.deepEqual(required23.render(22), ["Needs 23 cells"]);
+  assert.deepEqual(required23.render(22), ["Needs width 23"]);
   assert.deepEqual(required23.render(23), [" Name                  "]);
 });
 
@@ -151,9 +151,9 @@ test("invalid configuration rejects eagerly and failed setColumns is atomic", ()
 
 test("impossible minima report exact required width without calling accessors", () => {
   const table = new Table({ columns: [auto("a", { minWidth: 30, value: () => { throw Error("must not run"); } })], rows: [1] });
-  assert.deepEqual(table.render(29), ["Needs 32 cells"]);
+  assert.deepEqual(table.render(29), ["Needs width 32"]);
   const huge = new Table({ columns: [auto("a", { width: Number.MAX_SAFE_INTEGER })], rows: [], emptyText: "", padding: Number.MAX_SAFE_INTEGER });
-  assert.deepEqual(huge.render(40), ["Needs 27021597764222973 cells"]);
+  assert.deepEqual(huge.render(40), ["Needs width 27021597764222973"]);
 });
 
 const single = (text, width, extra = {}) => new Table({

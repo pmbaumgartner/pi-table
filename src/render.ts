@@ -47,7 +47,7 @@ export function renderTable<Row>(
   const required = requiredWidth(options.columns, padding, decoration);
   if (required > BigInt(width)) {
     measurement.status = "too-narrow";
-    return result([ellipsize(`Needs ${required} cells`, width)]);
+    return result([ellipsize(`Needs width ${required}`, width)]);
   }
 
   const natural = options.columns.map(() => 1);
