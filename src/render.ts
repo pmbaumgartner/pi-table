@@ -38,13 +38,14 @@ export function renderTable<Row>(
     measurement.status = "hidden";
     return result([]);
   }
+  const gutterWidth = options.selection === undefined ? 0 : 2;
   const padding = options.padding ?? 1;
   const border = options.border ?? "none";
   const glyphs = border === "none" ? undefined : border === "ascii"
     ? { horizontal: "-", vertical: "|", top: ["+", "+", "+"], middle: ["+", "+", "+"], bottom: ["+", "+", "+"], up: "+" }
     : { horizontal: "─", vertical: "│", top: border === "rounded" ? ["╭", "┬", "╮"] : ["┌", "┬", "┐"], middle: ["├", "┼", "┤"], bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"], up: "┴" };
   const decoration = glyphs ? options.columns.length + 1 : 0;
-  const required = requiredWidth(options.columns, padding, decoration);
+  const required = requiredWidth(options.columns, padding, decoration + gutterWidth);
   if (required > BigInt(width)) {
     measurement.status = "too-narrow";
     return result([ellipsize(`Needs width ${required}`, width)]);
@@ -60,7 +61,7 @@ export function renderTable<Row>(
   if (options.showHeader !== false) rows.push(measure(options.columns.map(c => normalizeCellText(c.header))));
   for (const row of options.rows) rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
   const paddingOverhead = Number(requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0));
-  const contentBudget = width - paddingOverhead - decoration;
+  const contentBudget = width - gutterWidth - paddingOverhead - decoration;
   const message = options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
   const messageLines = message === "" ? [] : message.split("\n");
   const messageWidth = messageLines.reduce((maximum, line) => Math.max(maximum, visibleWidth(line)), 0);
@@ -76,6 +77,7 @@ export function renderTable<Row>(
   const vertical = styleBorder(glyphs?.vertical ?? "");
   const edge = " ".repeat(padding);
   const output: string[] = [];
+  const markers = new Map<number, string>();
   const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
     if (!glyphs) { output.push(styleBorder("─".repeat(interiorWidth))); return; }
     const [left, join, right] = glyphs[kind];
@@ -84,6 +86,16 @@ export function renderTable<Row>(
   };
   if (glyphs) rule("top", rows.length === 0);
   const appendRow = (cells: readonly string[][], index: number): void => {
+    const rowIndex = index - (options.showHeader !== false ? 1 : 0);
+    const selected = rowIndex >= 0 && options.selection?.rowIndex === rowIndex;
+    const selectionFocused = selected && options.selection!.focused;
+    if (selected) {
+      const marker = border === "ascii" ? (selectionFocused ? "> " : "* ")
+        : (selectionFocused ? "→ " : "• ");
+      markers.set(output.length, options.theme?.selectionMarker?.(marker, {
+        row: options.rows[rowIndex]!, rowIndex, focused: selectionFocused,
+      }) ?? marker);
+    }
     const height = cells.reduce((maximum, cell) => Math.max(maximum, cell.length), 1);
     for (let lineIndex = 0; lineIndex < height; lineIndex++) {
       output.push(vertical + cells.map((cell, columnIndex) => {
@@ -95,10 +107,9 @@ export function renderTable<Row>(
         const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
         const segment = edge + aligned + edge;
         const columnId = options.columns[columnIndex]!.id;
-        const rowIndex = index - (options.showHeader !== false ? 1 : 0);
         const styled = rowIndex < 0
           ? options.theme?.header?.(segment, columnId)
-          : options.theme?.cell?.(segment, { row: options.rows[rowIndex]!, rowIndex, columnId });
+          : options.theme?.cell?.(segment, { row: options.rows[rowIndex]!, rowIndex, columnId, selected, selectionFocused });
         return styled ?? segment;
       }).join(vertical) + vertical);
     }
@@ -127,7 +138,8 @@ export function renderTable<Row>(
   if (glyphs) rule("bottom", message !== "" || rows.length === 0);
   // Grapheme boundaries can change when cells meet padding or neighboring cells.
   // Measuring fragments alone is therefore not enough to guarantee the host bound.
-  return result(output.map(line => {
+  return result(output.map((content, index) => {
+    const line = (gutterWidth ? markers.get(index) ?? "  " : "") + content;
     if (visibleWidth(line) <= width) return line;
     // Clipping can discard decorators' closing codes. Keep this exceptional
     // line literal rather than leaking attributes or resetting a parent background.

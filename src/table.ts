@@ -1,7 +1,7 @@
 import type { Component } from "@earendil-works/pi-tui";
 import { validateOptions } from "./layout.js";
 import { renderTable } from "./render.js";
-import type { TableColumn, TableMeasurement, TableOptions, TableTheme } from "./types.js";
+import type { TableColumn, TableMeasurement, TableOptions, TableSelection, TableTheme } from "./types.js";
 
 /**
  * Content-sized table component with optional structural styling.
@@ -13,7 +13,7 @@ export class Table<Row> implements Component {
 
   constructor(options: TableOptions<Row>) {
     validateOptions(options);
-    this.options = { ...options };
+    this.options = { ...options, ...(options.selection === undefined ? {} : { selection: { ...options.selection } }) };
   }
 
   private layout(width: number) {
@@ -38,7 +38,15 @@ export class Table<Row> implements Component {
 
   /** Fully replaces configuration; omitted optional settings return to defaults. */
   setOptions(options: TableOptions<Row>): void {
-    const next = { ...options };
+    const next = { ...options, ...(options.selection === undefined ? {} : { selection: { ...options.selection } }) };
+    validateOptions(next);
+    this.options = next;
+    this.invalidate();
+  }
+
+  setSelection(selection: TableSelection | undefined): void {
+    const { selection: previous, ...options } = this.options;
+    const next = { ...options, ...(selection === undefined ? {} : { selection: { ...selection } }) };
     validateOptions(next);
     this.options = next;
     this.invalidate();

@@ -38,6 +38,20 @@ export interface CellContext<Row> {
   row: Row;
   rowIndex: number;
   columnId: string;
+  selected: boolean;
+  selectionFocused: boolean;
+}
+
+export interface TableSelection {
+  /** Local index in the table's current rows; out-of-range indices select nothing. */
+  rowIndex: number | null;
+  focused: boolean;
+}
+
+export interface SelectionMarkerContext<Row> {
+  row: Row;
+  rowIndex: number;
+  focused: boolean;
 }
 
 /**
@@ -47,6 +61,7 @@ export interface CellContext<Row> {
  * context. Decorators must close their own attributes; no full SGR resets are added.
  */
 export interface TableTheme<Row> {
+  selectionMarker?: (text: string, context: SelectionMarkerContext<Row>) => string;
   header?: (text: string, columnId: string) => string;
   border?: (text: string) => string;
   cell?: (text: string, context: CellContext<Row>) => string;
@@ -69,6 +84,8 @@ export interface TableOptions<Row> {
   /** Zero-row message, default "No rows"; empty normalized text suppresses it. */
   emptyText?: string;
   theme?: TableTheme<Row>;
+  /** Reserves a two-cell gutter, including when no row is selected. */
+  selection?: TableSelection;
 }
 
 /** Zero-based half-open physical content line range for one logical data row. */

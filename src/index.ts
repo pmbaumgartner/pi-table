@@ -13,4 +13,6 @@ export type {
   TableMeasurement,
   TableRowRange,
   TableTheme,
+  TableSelection,
+  SelectionMarkerContext,
 } from "./types.js";
