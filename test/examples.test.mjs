@@ -214,70 +214,98 @@ test("inspection fits host height, pages, sorts, closes and reopens", async () =
     getKeys: action => [action],
     matches: (data, action) => data === action,
   };
-  const terminal = { rows: 10 };
+  const terminal = { columns: 80, rows: 10 };
+  let viewport;
+  const draw = (width = terminal.columns) => {
+    terminal.columns = width;
+    viewport(width, terminal.rows);
+    return component.render(width);
+  };
   const ui = {
     theme: plainTheme,
     custom: (factory, options) => new Promise(resolve => {
       assert.equal(options.overlay, true);
+      viewport = options.overlayOptions.visible;
       complete = () => { completions++; component.dispose(); resolve(); };
       component = factory({ terminal, requestRender: () => renders++ }, plainTheme, bindings, complete);
     }),
     notify: () => notifications++,
   };
+  const screenText = () => draw(80).map(stripTerminalSequences).join("\n");
   const ctx = { mode: "tui", ui };
   const open = commands.get("table-screen");
   const pending = open("", ctx);
-  assert.match(text(component), /page 1\/5/);
-  assert.match(text(component), /Task 01/);
-  assert.doesNotMatch(text(component), /Task 07/);
+  const initial = draw(80);
+  const copy = component.render(80);
+  copy.length = 0;
+  assert.deepEqual(component.render(80), initial, "render returns defensive prepared output");
+  terminal.columns = 40;
+  terminal.rows = 30;
+  assert.deepEqual(component.render(80), initial, "render alone does not change prepared viewport");
+  terminal.rows = 10;
+  assert.deepEqual(draw(0), []);
+  draw(40);
+  assert.ok(component.render(40).every(line => visibleWidth(line) <= 40));
+  draw(80);
+  assert.match(screenText(), /page 1\/5/);
+  assert.match(screenText(), /Task 01/);
+  assert.doesNotMatch(screenText(), /Task 07/);
   component.handleInput("n");
-  assert.match(text(component), /page 2\/5/);
-  assert.match(text(component), /Multiline task detail/);
+  assert.match(screenText(), /page 2\/5/);
+  assert.match(screenText(), /Multiline task detail/);
   component.handleInput("p");
-  assert.match(text(component), /page 1\/5/);
+  assert.match(screenText(), /page 1\/5/);
   component.handleInput("tui.select.pageDown");
-  assert.match(text(component), /page 2\/5/);
-  assert.match(text(component), /Task 07/);
-  for (let i = 0; i < 30; i++) { component.handleInput("tui.select.pageDown"); text(component); }
-  assert.match(text(component), /page 5\/5/);
+  assert.match(screenText(), /page 2\/5/);
+  assert.match(screenText(), /Task 07/);
+  for (let i = 0; i < 30; i++) { component.handleInput("tui.select.pageDown"); screenText(); }
+  assert.match(screenText(), /page 5\/5/);
+  terminal.rows = 30;
+  assert.match(screenText(), /page 1\/1/, "resize clamps the selected page before rendering");
+  terminal.rows = 10;
+  assert.match(screenText(), /page 1\/5/);
   component.handleInput("s");
-  assert.match(text(component), /page 1\/\d+.*time descending/);
-  assert.ok(text(component).indexOf("Task 23") < text(component).indexOf("Task 05"));
+  assert.match(screenText(), /page 1\/\d+.*time descending/);
+  assert.ok(screenText().indexOf("Task 23") < screenText().indexOf("Task 05"));
   component.handleInput("s");
   for (let i = 0; i < 5; i++) component.handleInput("tui.select.pageUp");
-  assert.match(text(component), /page 1\/5.*task order/);
+  assert.match(screenText(), /page 1\/5.*task order/);
   ui.theme = { style: value => `\x1b[32m${value}`, fg: (_color, value) => value };
   component.invalidate();
-  assert.ok(component.render(80).some(line => line.includes("\x1b[32m")));
+  assert.ok(draw(80).some(line => line.includes("\x1b[32m")));
   for (const [width, height] of [[80, 12], [40, 12], [20, 8], [9, 8], [80, 2], [80, 1], [80, 30]]) {
     terminal.rows = height;
-    const lines = component.render(width);
+    const lines = draw(width);
     assert.ok(lines.length <= height);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
     assert.match(lines.map(stripTerminalSequences).join("\n"), /q: close/);
     if (width >= 20 && height >= 12) assert.match(lines.join("\n"), /Task 01/);
   }
-  assert.match(text(component), /Task 01/);
+  assert.match(screenText(), /Task 01/);
   terminal.rows = 1;
-  assert.deepEqual(component.render(1), ["q"]);
+  assert.deepEqual(draw(1), ["q"]);
   terminal.rows = undefined;
-  assert.match(text(component), /host height unavailable/);
+  assert.match(screenText(), /host height unavailable/);
   terminal.rows = 10;
-  component.render(40);
+  draw(40);
   ui.theme = { style: value => `\x1b[35m${value}`, fg: (_color, value) => value };
   component.invalidate();
-  assert.ok(component.render(40).some(line => line.includes("\x1b[35m")));
-  assert.ok(component.render(80).some(line => line.includes("\x1b[35m")));
+  assert.ok(draw(40).some(line => line.includes("\x1b[35m")));
+  assert.ok(draw(80).some(line => line.includes("\x1b[35m")));
   component.handleInput("tui.select.cancel");
   component.handleInput("tui.select.cancel");
   await pending;
   assert.equal(completions, 1);
   assert.equal(notifications, 1);
   const renderCount = renders;
+  const closedLines = component.render(80);
+  viewport(20, 2);
+  component.invalidate();
+  assert.deepEqual(component.render(80), closedLines, "late viewport and invalidation leave disposed screen alone");
   component.handleInput("tui.select.pageDown");
   assert.equal(renders, renderCount, "closed screen ignores late input");
   const reopened = open("", ctx);
-  assert.match(text(component), /page 1\/5.*task order/);
+  assert.match(screenText(), /page 1\/5.*task order/);
   component.handleInput("q");
   await reopened;
   assert.equal(completions, 2);
