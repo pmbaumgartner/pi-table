@@ -19,7 +19,10 @@ export default function widgetExample(pi: ExtensionAPI): void {
   pi.registerCommand("table-demo", {
     description: "Show simulated live task status (clear to stop and remove)",
     handler: async (args, ctx) => {
-      if (ctx.mode !== "tui") return;
+      if (ctx.mode !== "tui") {
+        if (ctx.hasUI) ctx.ui.notify("/table-demo needs the terminal UI", "warning");
+        return;
+      }
       cleanup();
       if (args.trim() === "clear") {
         ctx.ui.setWidget("table-demo", undefined);

@@ -67,6 +67,28 @@ function registration(extension) {
   return { commands, events };
 }
 
+for (const [extension, command] of [[widgetExample, "table-demo"], [screenExample, "table-screen"]]) {
+  test(`${command} warns outside the terminal UI when UI is available`, async () => {
+    const { commands } = registration(extension);
+    const notifications = [];
+    await commands.get(command)("", {
+      mode: "rpc", hasUI: true,
+      ui: { notify: (...args) => notifications.push(args) },
+    });
+    assert.deepEqual(notifications, [[`/${command} needs the terminal UI`, "warning"]]);
+  });
+
+  test(`${command} safely returns outside the terminal UI without UI`, async () => {
+    const { commands } = registration(extension);
+    for (const mode of ["rpc", "json", "print"]) {
+      await commands.get(command)("", {
+        mode, hasUI: false,
+        get ui() { assert.fail("must not access UI when unavailable"); },
+      });
+    }
+  });
+}
+
 test("live row-value styling emphasizes only statuses and isolates multiline segments", () => {
   const calls = [];
   const makeTheme = offset => ({

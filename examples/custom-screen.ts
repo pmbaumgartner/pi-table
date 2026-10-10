@@ -10,7 +10,10 @@ export default function customScreenExample(pi: ExtensionAPI): void {
   pi.registerCommand("table-screen", {
     description: "Inspect 24 tasks with height-budgeted paging and sorting",
     handler: async (_args, ctx) => {
-      if (ctx.mode !== "tui") return;
+      if (ctx.mode !== "tui") {
+        if (ctx.hasUI) ctx.ui.notify("/table-screen needs the terminal UI", "warning");
+        return;
+      }
 
       let prepareViewport: (width: number, height: number) => void = () => {};
       await ctx.ui.custom<void>((tui, _theme, keybindings, done) => {
