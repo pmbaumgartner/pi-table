@@ -35,14 +35,14 @@ export default function updatingTable(pi: ExtensionAPI): void {
         requestRender();
         return;
       }
-      ctx.ui.setWidget("packed-consumer.table", (tui, theme) => {
+      ctx.ui.setWidget("packed-consumer.table", (tui) => {
         table = new Table<Row>({
           columns,
           rows: [{ step, status: "Updated" }],
           border: "rounded",
           theme: {
-            header: (text) => theme.fg("accent", text),
-            border: (text) => theme.fg("muted", text),
+            header: (text) => ctx.ui.theme.fg("accent", text),
+            border: (text) => ctx.ui.theme.fg("muted", text),
           },
         });
         requestRender = () => tui.requestRender();

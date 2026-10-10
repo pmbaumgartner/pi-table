@@ -5,7 +5,10 @@ import { KeybindingsManager, TUI_KEYBINDINGS, stripTerminalSequences, visibleWid
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
 
-const jiti = createJiti(import.meta.url);
+const jiti = createJiti(import.meta.url, {
+  alias: { "@local/pi-table": new URL("../dist/index.js", import.meta.url).pathname },
+});
+const { default: packedExample } = await jiti.import("../examples/packed-consumer/updating-table.ts");
 const { default: widgetExample } = await jiti.import("../examples/widget.ts");
 const { default: screenExample, createTaskPicker, screenTasks } = await jiti.import("../examples/custom-screen.ts");
 const { taskTheme, createTaskTable, taskTableView } = await jiti.import("../examples/task-table.ts");
@@ -221,6 +224,47 @@ test("live widget batches redraws and stops on replacement, clear, disposal and 
   await show("", { mode: "rpc", ui });
   t.mock.timers.tick(1000);
   assert.equal(renders, 2);
+});
+
+test("packed widget uses replaced host themes on invalidation and row updates without remounting", async () => {
+  const show = registration(packedExample).commands.get("packed-table");
+  const makeTheme = (accent, muted) => ({
+    fg: (role, value) => `\x1b[${{ accent, muted }[role]}m${value}\x1b[39m`,
+  });
+  let component;
+  let mounts = 0;
+  let redraws = 0;
+  const tui = { requestRender: () => redraws++ };
+  const ui = {
+    theme: makeTheme(31, 33),
+    setWidget: (_key, factory) => {
+      mounts++;
+      component = factory(tui, ui.theme);
+    },
+  };
+  const ctx = { mode: "tui", ui };
+  const assertStyles = (accent, muted, step) => {
+    const rendered = component.render(80).join("\n");
+    assert.match(rendered, new RegExp(`\\x1b\\[${accent}m[^\\x1b]*Step`));
+    assert.match(rendered, new RegExp(`\\x1b\\[${muted}m╭`));
+    assert.match(stripTerminalSequences(rendered), new RegExp(`${step}\\s+│\\s+Updated`));
+  };
+  await show("", ctx);
+  const mounted = component;
+  assertStyles(31, 33, 1);
+
+  ui.theme = makeTheme(32, 34); // Replace the object, not its methods.
+  component.invalidate();
+  tui.requestRender(); // Theme redraws belong to the host.
+  assertStyles(32, 34, 1);
+  assert.equal(redraws, 1);
+
+  ui.theme = makeTheme(35, 36);
+  await show("", ctx); // setRows invalidates and the command requests a redraw.
+  assertStyles(35, 36, 2);
+  assert.equal(component, mounted);
+  assert.equal(mounts, 1);
+  assert.equal(redraws, 2);
 });
 
 test("height paging fits complete multiline rows and frame, isolating oversized rows", () => {
