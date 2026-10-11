@@ -31,7 +31,9 @@ const text = component => component.render(80).map(stripTerminalSequences).join(
 
 function checkResponsive(component, primary) {
   // Cross both boundaries down and back; headers must recover with the rows.
-  for (const width of [200, 120, 80, 79, 60, 40, 39, 20, 9, 0, 40, 80, 120, 200]) {
+  for (const width of [
+    200, 80, 60, 49, 48, 47, 41, 40, 39, 20, 9, 0, 39, 40, 41, 47, 48, 49, 200,
+  ]) {
     const lines = component.render(width);
     assert.ok(
       lines.every(line => visibleWidth(line) <= width),
@@ -46,7 +48,7 @@ function checkResponsive(component, primary) {
         .find(line => /\bTask\b/.test(line) && !/inspection/.test(line));
       assert.ok(header);
       assert.equal(/\bStatus\b/.test(header), width >= 40);
-      assert.equal(/\bTime\b/.test(header), width >= 80);
+      assert.equal(/\bTime\b/.test(header), width >= 48);
     } else if (width === 0) assert.deepEqual(lines, []);
     else assert.match(plain, /^Needs/m);
   }
@@ -57,13 +59,19 @@ test("task tiers describe omitted fields and restore stable columns on growth", 
   const view = taskTableView(createTaskTable());
   for (const [width, hidden] of [
     [100, []],
-    [80, []],
-    [79, ["Time"]],
+    [49, []],
+    [48, []],
+    [47, ["Time"]],
+    [41, ["Time"]],
     [40, ["Time"]],
     [39, ["Status", "Time"]],
     [20, ["Status", "Time"]],
+    [39, ["Status", "Time"]],
     [40, ["Time"]],
-    [80, []],
+    [41, ["Time"]],
+    [47, ["Time"]],
+    [48, []],
+    [49, []],
   ]) {
     const tier = taskColumns(width);
     assert.deepEqual(tier.hiddenLabels, hidden);
@@ -72,7 +80,7 @@ test("task tiers describe omitted fields and restore stable columns on growth", 
       hidden,
     );
     assert.equal(
-      taskColumns(width >= 80 ? 120 : width >= 40 ? 60 : 30),
+      taskColumns(width >= 48 ? 120 : width >= 40 ? 44 : 30),
       tier,
       "same tier retains its identity",
     );
@@ -81,6 +89,51 @@ test("task tiers describe omitted fields and restore stable columns on growth", 
     assert.equal(/0s/.test(output), !hidden.includes("Time"));
   }
   assert.equal(taskColumns(100), full, "growth restores the original tier");
+});
+
+test("task boundary layouts retain readable ordinary and multiline names with or without gutter", () => {
+  const rows = [
+    { id: "build", name: "Build terminal table", status: "Running", seconds: 12 },
+    {
+      id: "staging",
+      name: "Compare staging deployment reports\nCheck database migration",
+      status: "Queued",
+      seconds: 123456,
+    },
+    { id: "production", name: "Compare production deployment reports", status: "Done", seconds: 4 },
+  ];
+  for (const gutter of [false, true]) {
+    const cells = new Map();
+    const table = createTaskTable({
+      cell: (value, { row, columnId }) => {
+        if (columnId === "name") cells.get(row.id).push(value);
+        return value;
+      },
+    });
+    table.setRows(rows);
+    if (gutter) table.setSelection({ rowIndex: 1, focused: true });
+    for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
+      for (const row of rows) cells.set(row.id, []);
+      table.setColumns(taskColumns(width).columns);
+      const lines = table.render(width);
+      const measurement = table.measure(width);
+      assert.equal(measurement.height, lines.length);
+      for (const row of rows) {
+        const segments = cells.get(row.id);
+        const primaryWidth = visibleWidth(segments[0]) - 2; // Cell padding, not gutter.
+        assert.ok(primaryWidth >= (width >= 48 ? 29 : 27), `readable at ${width}`);
+        assert.equal(
+          segments.map(segment => segment.trim()).join(" "),
+          row.name.replace(/\s+/g, " "),
+          "wrapping retains full primary values for comparison",
+        );
+      }
+      assert.equal(
+        lines.some(line => line.startsWith("→ ")),
+        gutter,
+      );
+    }
+  }
 });
 
 test("task view caps reading width without capping the underlying Table", () => {
@@ -448,14 +501,24 @@ test("picker fits complete responsive pages without transient display rows or se
       );
   };
   // Eight body lines: one header, then seven one-line or three two-line rows.
-  // At 40 status leaves 27 name cells; at 39 it disappears, leaving 35.
-  // At 20 there are 16 name cells. These boundaries do not use fitTablePages.
+  // At 49/48 all fields leave 30/29 name cells, so these rows switch height.
+  // At 40 status leaves 27 cells; at 39 name-only leaves 35 (16 at 20).
+  // Expected boundaries are independent of fitTablePages.
   for (const [width, count] of [
     [80, 7],
+    [49, 7],
+    [48, 3],
+    [47, 7],
+    [41, 3],
     [40, 3],
     [39, 7],
     [20, 3],
+    [39, 7],
     [40, 3],
+    [41, 3],
+    [47, 7],
+    [48, 3],
+    [49, 7],
     [80, 7],
   ]) {
     const first = rows.slice(0, count);
@@ -504,7 +567,7 @@ test("picker changes display columns only when its inset-adjusted tier changes",
   picker.updateRows(screenTasks());
   assert.equal(installed.length, 1, "same-tier refits do not reinstall columns");
   let previous = taskColumns(80);
-  for (const width of [79, 40, 39, 40, 80]) {
+  for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
     const before = installed.length;
     picker.prepareViewport(width + 4, 14);
     const tier = taskColumns(width);

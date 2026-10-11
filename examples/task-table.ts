@@ -83,9 +83,9 @@ export function taskViewportWidth(availableWidth: number): number {
   return Math.min(availableWidth, taskReadingWidth);
 }
 
-/** Consumer policy: elapsed time disappears below 80, status below 40. */
+/** Readable names: 29 cells with all fields, 27 with status (including picker gutter). */
 export function taskColumns(width: number): TaskColumnTier {
-  return width >= 80 ? fullTier : width >= 40 ? primaryTier : nameTier;
+  return width >= 48 ? fullTier : width >= 40 ? primaryTier : nameTier;
 }
 
 /** Shared responsive fixture; the core still enforces every supplied minimum. */

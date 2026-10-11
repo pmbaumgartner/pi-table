@@ -419,12 +419,22 @@ terminal. This reading-width policy is shared by the widget and inspection overl
 not a global Table cap. Apply it after subtracting any panel insets; use the same
 effective width for column selection, measurement/paging and rendering:
 
-- At 80 columns and above, show Task, Status and Time.
-- Below 80 (including 60), remove Time first; retain Task and Status.
+- At 48 content columns and above (including 60 and 80), show Task, Status and Time.
+- Below 48, remove Time first; retain Task and Status down to 40.
 - Below 40, remove Status too; at 40, task names and status remain visible.
 - Below 10 content columns (12 with the picker gutter), the name minimum plus padding cannot fit: the widget retains the
   minimum-width notice; inspection shows a resize/row-fit fallback and close access.
   Width zero renders nothing.
+
+These unbordered tiers reserve 17/11/2 cells for fixed fields and padding,
+plus two for the picker gutter. At the 48/40 boundaries, names retain at least
+29/27 cells in the picker (31/29 in the widget), enough for ordinary task phrases
+and readable wrapping of long/multiline names. Name-only aims for 27 cells too;
+below 31 picker / 29 widget content columns it is a degraded view, not a new
+minimum-width guarantee. The core eight-cell name minimum remains the final fallback.
+The picker subtracts four horizontal host-margin cells before applying these
+thresholds; the widget uses its supplied component width. Neither subtracts the
+gutter twice. Borders are not used by these tables.
 
 This is consumer policy, not automatic core column dropping. Use the public
 `setColumns` API before rendering, and restore columns when growing again:
@@ -451,7 +461,7 @@ const view = {
 The widget's `taskTableView` implements this wrapper; inspection applies the same
 selected tier to its display and page-fitting probe at the same effective width.
 Each tier pairs stable `columns` with `hiddenLabels`: `[]` at full width,
-`["Time"]` below 80, and `["Status", "Time"]` below 40. Consumers can use this
+`["Time"]` below 48, and `["Status", "Time"]` below 40. Consumers can use this
 metadata for disclosure without duplicating breakpoint decisions. Keep tiers and
 column arrays outside render so same-tier updates do not reinstall columns.
 This is an example-local recipe, not a public core API or breakpoint framework.

@@ -43,7 +43,7 @@ and supply a durable file/resource reference; do not truncate data in a renderer
 Collapsed: target (`Todos list`), final/partial/failure state, total and done
 counts, no dataset. Expanded using Pi's configured tools-expand binding
 (default Ctrl+O): at most five single-line rows, capped at 100 columns. At less
-than 60 columns state disappears; below 20 only todo text remains. Whitespace
+than 40 available content columns state disappears; below 28 only todo text remains. Whitespace
 is flattened **only in the preview**; cells use ellipsis. The footer discloses
 omitted rows (zero included), shortened values and hidden columns. Very narrow
 terminals may truncate notices as well; expand the terminal for their full text.
@@ -72,9 +72,18 @@ state reconstruction. The preview does no IO and never mutates domain rows.
 A new component is built for each partial/final callback, avoiding stale rows
 and error state. The consumer-owned `todoColumns(width)` recipe returns stable
 `{ columns, hiddenLabels }` tiers at the effective preview width (available width
-capped at 100). Hidden labels are `[]` at 60 and above, `["State"]` below 60,
-and `["ID", "State"]` below 20. The selected tier supplies both the Table columns
+capped at 100). Hidden labels are `[]` at 40 and above, `["State"]` below 40,
+and `["ID", "State"]` below 28. The selected tier supplies both the Table columns
 and the existing generic hidden-column footer; growing restores the full fields.
+The unbordered full/ID-only/text-only tiers reserve 15/8/2 cells for fixed
+fields and padding, with no selection gutter. At 40/28, text retains 25/20 cells
+(including any `...`), enough to compare ordinary action/object prefixes. Text-only
+aims for 20 cells too; below 22 content columns it is a degraded preview. The
+one-cell core text minimum remains the final fallback (`Needs width 3`, clipped
+when necessary). Long/multiline values still need the full-detail dialog; a shared
+prefix can remain ambiguous even at these widths. Use the renderer's supplied
+component width, already reduced by host tool-shell insets, not terminal width;
+do not subtract those insets again.
 Only a tier change calls `setColumns`, preserving same-width layout caching.
 Like the task example, this small local recipe keeps rendering and disclosure
 consistent without a core API or shared task/todo breakpoint framework.

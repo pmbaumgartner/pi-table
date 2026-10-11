@@ -19,7 +19,14 @@ const plain = (view, width = 80) => view.render(width).map(stripTerminalSequence
 test("todo tiers describe omitted fields and restore full values on growth", () => {
   const full = todoColumns(60);
   const view = todoResultView(
-    { action: "list", todos: [{ id: 42, text: "Example", done: true }] },
+    {
+      action: "list",
+      todos: [
+        { id: 42, text: "Review staging deployment", done: true },
+        { id: 43, text: "Review production deployment\nCheck database migration", done: false },
+        { id: 123456, text: "Publish release notes", done: false },
+      ],
+    },
     true,
     false,
     false,
@@ -28,13 +35,17 @@ test("todo tiers describe omitted fields and restore full values on growth", () 
     "",
   );
   for (const [width, hidden] of [
-    [80, []],
-    [60, []],
-    [59, ["State"]],
-    [20, ["State"]],
-    [19, ["ID", "State"]],
-    [20, ["State"]],
-    [60, []],
+    [41, []],
+    [40, []],
+    [39, ["State"]],
+    [29, ["State"]],
+    [28, ["State"]],
+    [27, ["ID", "State"]],
+    [28, ["State"]],
+    [29, ["State"]],
+    [39, ["State"]],
+    [40, []],
+    [41, []],
   ]) {
     const tier = todoColumns(width);
     assert.deepEqual(tier.hiddenLabels, hidden);
@@ -42,11 +53,14 @@ test("todo tiers describe omitted fields and restore full values on growth", () 
       full.columns.filter(column => !tier.columns.includes(column)).map(column => column.header),
       hidden,
     );
-    assert.equal(todoColumns(width >= 60 ? 100 : width >= 20 ? 30 : 12), tier);
+    assert.equal(todoColumns(width >= 40 ? 100 : width >= 28 ? 30 : 12), tier);
     const lines = view.render(width).map(stripTerminalSequences);
     assert.equal(/42/.test(lines[2]), !hidden.includes("ID"));
     assert.equal(/Done/.test(lines[2]), !hidden.includes("State"));
-    assert.match(lines[2], /Example/);
+    assert.match(lines[2], /Review staging/);
+    assert.match(lines[3], /Review production/);
+    assert.match(lines[4], /Publish release/);
+    assert.equal(lines.length, 8, "multiline values stay single-line in preview");
   }
   assert.equal(todoColumns(80), full);
 });
@@ -58,11 +72,11 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
   assert.equal(collapsed.render(80).length, 1);
   assert.doesNotMatch(plain(collapsed), /Unique/);
   const view = todoResultView(details, true, false, false, "call1", theme, "");
-  for (const width of [120, 80, 60, 59, 20, 19, 9, 0, 80]) {
+  for (const width of [120, 80, 41, 40, 39, 29, 28, 27, 9, 2, 0, 28, 40, 80]) {
     const lines = view.render(width);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
     assert.ok(lines.length <= 10, "one physical line per preview row");
-    if (width >= 60) {
+    if (width >= 40) {
       const output = plain(view, width);
       assert.match(output, /3 rows omitted/);
       assert.match(output, /\/table-todo-detail/);
@@ -70,7 +84,8 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
       assert.doesNotMatch(output, /Unique5/);
       assert.match(output, /State/);
     }
-    if (width === 59) assert.doesNotMatch(plain(view, width), /State/);
+    if (width === 39) assert.doesNotMatch(plain(view, width), /State/);
+    if (width === 2) assert.equal(lines[1], "..", "core minimum-width fallback remains");
   }
   view.invalidate();
   assert.equal(JSON.stringify(details), before);
@@ -85,14 +100,14 @@ test("expanded preview reuses layouts and switches columns only at responsive br
     },
   };
   const view = todoResultView(details, true, false, false, "c", countingTheme, "");
-  for (const width of [80, 70, 60, 59, 30, 20, 19, 12, 60, 80, 120]) {
+  for (const width of [80, 60, 41, 40, 39, 29, 28, 27, 12, 28, 40, 80, 120]) {
     const before = tableThemeCalls;
     const lines = view.render(width);
     assert.ok(tableThemeCalls > before, "a resized layout refreshes table styling");
     assert.ok(lines.every(line => visibleWidth(line) <= Math.min(100, width)));
     assert.match(lines[1], /Todo/);
-    assert.equal(/\bID\b/.test(lines[1]), width >= 20);
-    assert.equal(/State/.test(lines[1]), width >= 60);
+    assert.equal(/\bID\b/.test(lines[1]), width >= 28);
+    assert.equal(/State/.test(lines[1]), width >= 40);
     const after = tableThemeCalls;
     assert.deepEqual(view.render(width), lines);
     assert.equal(tableThemeCalls, after, "same-width rendering reuses table styling");

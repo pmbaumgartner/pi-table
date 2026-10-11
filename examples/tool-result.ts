@@ -56,9 +56,9 @@ const narrowTier: TodoColumnTier = {
   hiddenLabels: ["ID", "State"],
 };
 
-/** Consumer policy: state disappears below 60, ID below 20. */
+/** Readable preview text: 25 cells with all fields, 20 with ID; narrower drops both. */
 export function todoColumns(width: number): TodoColumnTier {
-  return width >= 60 ? fullTier : width >= 20 ? compactTier : narrowTier;
+  return width >= 40 ? fullTier : width >= 28 ? compactTier : narrowTier;
 }
 
 /** Pure view: fresh per update, bounded single-line rows, no domain mutations or IO. */
