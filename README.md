@@ -431,14 +431,14 @@ This is consumer policy, not automatic core column dropping. Use the public
 
 ```ts
 const table = createTaskTable(() => ctx.ui.theme);
-// taskColumns returns stable column sets for these example breakpoints.
-let current: readonly TableColumn<Task>[] | undefined;
+// taskColumns returns stable { columns, hiddenLabels } tiers.
+let current: ReturnType<typeof taskColumns> | undefined;
 const view = {
   render(availableWidth: number) {
     const width = taskViewportWidth(availableWidth);
     const next = taskColumns(width);
     if (next !== current) {
-      table.setColumns(next); // Invalidates only when the column set changes.
+      table.setColumns(next.columns); // Invalidates only when the tier changes.
       current = next;
     }
     return table.render(width);
@@ -448,8 +448,14 @@ const view = {
 // Mount view in the Container; update rows on table as usual.
 ```
 
-The widget's `taskTableView` implements this wrapper; inspection selects the same
-column sets before measuring candidate pages. Adapt
+The widget's `taskTableView` implements this wrapper; inspection applies the same
+selected tier to its display and page-fitting probe at the same effective width.
+Each tier pairs stable `columns` with `hiddenLabels`: `[]` at full width,
+`["Time"]` below 80, and `["Status", "Time"]` below 40. Consumers can use this
+metadata for disclosure without duplicating breakpoint decisions. Keep tiers and
+column arrays outside render so same-tier updates do not reinstall columns.
+This is an example-local recipe, not a public core API or breakpoint framework.
+Adapt
 breakpoints, minima and compact-field widths to your own data; fixed widths and
 minima remain authoritative for every selected column set. Hidden values remain
 in the rows and return on resize; inspection's time sorting still works when

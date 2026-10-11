@@ -22,7 +22,7 @@ const {
   createTaskPicker,
   screenTasks,
 } = await jiti.import("../examples/custom-screen.ts");
-const { taskTheme, createTaskTable, taskTableView } = await jiti.import(
+const { taskTheme, createTaskTable, taskTableView, taskColumns } = await jiti.import(
   "../examples/task-table.ts",
 );
 const { fitTablePages } = await jiti.import("../examples/height-paging.ts");
@@ -51,6 +51,37 @@ function checkResponsive(component, primary) {
     else assert.match(plain, /^Needs/m);
   }
 }
+
+test("task tiers describe omitted fields and restore stable columns on growth", () => {
+  const full = taskColumns(80);
+  const view = taskTableView(createTaskTable());
+  for (const [width, hidden] of [
+    [100, []],
+    [80, []],
+    [79, ["Time"]],
+    [40, ["Time"]],
+    [39, ["Status", "Time"]],
+    [20, ["Status", "Time"]],
+    [40, ["Time"]],
+    [80, []],
+  ]) {
+    const tier = taskColumns(width);
+    assert.deepEqual(tier.hiddenLabels, hidden);
+    assert.deepEqual(
+      full.columns.filter(column => !tier.columns.includes(column)).map(column => column.header),
+      hidden,
+    );
+    assert.equal(
+      taskColumns(width >= 80 ? 120 : width >= 40 ? 60 : 30),
+      tier,
+      "same tier retains its identity",
+    );
+    const output = view.render(width).map(stripTerminalSequences).join("\n");
+    assert.equal(/Running/.test(output), !hidden.includes("Status"));
+    assert.equal(/0s/.test(output), !hidden.includes("Time"));
+  }
+  assert.equal(taskColumns(100), full, "growth restores the original tier");
+});
 
 test("task view caps reading width without capping the underlying Table", () => {
   const table = createTaskTable();
@@ -448,6 +479,42 @@ test("picker fits complete responsive pages without transient display rows or se
   assertPage(80, rows.slice(7), 2, 2);
   picker.handleInput("\r");
   assert.deepEqual(results, [rows[7]], "resize preserves the chosen row object");
+});
+
+test("picker changes display columns only when its inset-adjusted tier changes", t => {
+  initTheme("dark", false);
+  const table = createTaskTable();
+  const installed = [];
+  const setColumns = table.setColumns.bind(table);
+  t.mock.method(table, "setColumns", columns => {
+    installed.push(columns);
+    setColumns(columns);
+  });
+  const picker = createTaskPicker(
+    { terminal: { columns: 84, rows: 14 }, requestRender() {} },
+    () => plainTheme,
+    new KeybindingsManager(TUI_KEYBINDINGS),
+    undefined,
+    screenTasks(),
+    () => true,
+    table,
+  );
+  assert.deepEqual(installed, [taskColumns(80).columns]);
+  picker.prepareViewport(104, 16);
+  picker.updateRows(screenTasks());
+  assert.equal(installed.length, 1, "same-tier refits do not reinstall columns");
+  let previous = taskColumns(80);
+  for (const width of [79, 40, 39, 40, 80]) {
+    const before = installed.length;
+    picker.prepareViewport(width + 4, 14);
+    const tier = taskColumns(width);
+    assert.equal(installed.at(-1), tier.columns);
+    assert.equal(installed.length, before + (tier === previous ? 0 : 1));
+    previous = tier;
+    const output = picker.render().map(stripTerminalSequences).join("\n");
+    assert.equal(/\bStatus\b/.test(output), !tier.hiddenLabels.includes("Status"));
+    assert.equal(/\bTime\b/.test(output), !tier.hiddenLabels.includes("Time"));
+  }
 });
 
 test("picker preserves identity across pages, sort, resize and completes once", () => {

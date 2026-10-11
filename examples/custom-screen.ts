@@ -54,6 +54,7 @@ export function createTaskPicker(
   let ordered = initialRows;
   let page = 0;
   let pages: TablePage[] = [];
+  let currentTier: ReturnType<typeof taskColumns> | undefined;
   let closed = false;
   let focused = true;
   let width = screenWidth(tui.terminal.columns);
@@ -153,9 +154,12 @@ export function createTaskPicker(
     ];
   };
   const refit = () => {
-    const columns = taskColumns(width);
-    table.setColumns(columns);
-    probe.setColumns(columns);
+    const tier = taskColumns(width);
+    if (tier !== currentTier) {
+      table.setColumns(tier.columns);
+      probe.setColumns(tier.columns);
+      currentTier = tier;
+    }
     pages = fitTablePages(
       probe,
       ordered,

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-const { default: extension, todoResultView } = await createJiti(import.meta.url).import(
-  "../examples/tool-result.ts",
-);
+const {
+  default: extension,
+  todoResultView,
+  todoColumns,
+} = await createJiti(import.meta.url).import("../examples/tool-result.ts");
 const theme = { fg: (_token, text) => text };
 const todos = Array.from({ length: 8 }, (_, i) => ({
   id: i + 1,
@@ -13,6 +15,41 @@ const todos = Array.from({ length: 8 }, (_, i) => ({
 }));
 const details = { action: "list", todos };
 const plain = (view, width = 80) => view.render(width).map(stripTerminalSequences).join("\n");
+
+test("todo tiers describe omitted fields and restore full values on growth", () => {
+  const full = todoColumns(60);
+  const view = todoResultView(
+    { action: "list", todos: [{ id: 42, text: "Example", done: true }] },
+    true,
+    false,
+    false,
+    "c",
+    theme,
+    "",
+  );
+  for (const [width, hidden] of [
+    [80, []],
+    [60, []],
+    [59, ["State"]],
+    [20, ["State"]],
+    [19, ["ID", "State"]],
+    [20, ["State"]],
+    [60, []],
+  ]) {
+    const tier = todoColumns(width);
+    assert.deepEqual(tier.hiddenLabels, hidden);
+    assert.deepEqual(
+      full.columns.filter(column => !tier.columns.includes(column)).map(column => column.header),
+      hidden,
+    );
+    assert.equal(todoColumns(width >= 60 ? 100 : width >= 20 ? 30 : 12), tier);
+    const lines = view.render(width).map(stripTerminalSequences);
+    assert.equal(/42/.test(lines[2]), !hidden.includes("ID"));
+    assert.equal(/Done/.test(lines[2]), !hidden.includes("State"));
+    assert.match(lines[2], /Example/);
+  }
+  assert.equal(todoColumns(80), full);
+});
 
 test("collapsed counts and bounded responsive expanded preview retain domain data", () => {
   const before = JSON.stringify(details);

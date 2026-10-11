@@ -70,7 +70,15 @@ name, details adapter and branch lookup together. The command resolves data
 from persisted results on demand, so reload/branch changes need no renderer
 state reconstruction. The preview does no IO and never mutates domain rows.
 A new component is built for each partial/final callback, avoiding stale rows
-and error state. Rendering recomputes responsive columns, and `invalidate()`
+and error state. The consumer-owned `todoColumns(width)` recipe returns stable
+`{ columns, hiddenLabels }` tiers at the effective preview width (available width
+capped at 100). Hidden labels are `[]` at 60 and above, `["State"]` below 60,
+and `["ID", "State"]` below 20. The selected tier supplies both the Table columns
+and the existing generic hidden-column footer; growing restores the full fields.
+Only a tier change calls `setColumns`, preserving same-width layout caching.
+Like the task example, this small local recipe keeps rendering and disclosure
+consistent without a core API or shared task/todo breakpoint framework.
+`invalidate()`
 clears Table's cached themed cells; theme callbacks read the injected current
 Theme. Pi retains its default tool shell and call renderer.
 

@@ -42,8 +42,24 @@ const columns: readonly TableColumn<Todo>[] = [
     overflow: "ellipsis",
   },
 ];
-const compactColumns = columns.slice(0, 2);
-const narrowColumns = columns.slice(1, 2);
+type TodoColumnTier = {
+  readonly columns: readonly TableColumn<Todo>[];
+  readonly hiddenLabels: readonly string[];
+};
+const fullTier: TodoColumnTier = { columns, hiddenLabels: [] };
+const compactTier: TodoColumnTier = {
+  columns: columns.slice(0, 2),
+  hiddenLabels: ["State"],
+};
+const narrowTier: TodoColumnTier = {
+  columns: columns.slice(1, 2),
+  hiddenLabels: ["ID", "State"],
+};
+
+/** Consumer policy: state disappears below 60, ID below 20. */
+export function todoColumns(width: number): TodoColumnTier {
+  return width >= 60 ? fullTier : width >= 20 ? compactTier : narrowTier;
+}
 
 /** Pure view: fresh per update, bounded single-line rows, no domain mutations or IO. */
 export function todoResultView(
@@ -68,7 +84,7 @@ export function todoResultView(
       cell: text => theme.fg("toolOutput", text),
     },
   });
-  let currentColumns = columns;
+  let currentTier = fullTier;
   return {
     invalidate: () => table.invalidate(),
     render: available => {
@@ -87,16 +103,16 @@ export function todoResultView(
       if (failed || d?.error || !d)
         lines.push(line(d?.error ?? (fallback || "No structured result yet")));
       if (d) {
-        const nextColumns = width >= 60 ? columns : width >= 20 ? compactColumns : narrowColumns;
+        const tier = todoColumns(width);
         // Only breakpoint crossings change columns; retain the Table layout cache.
-        if (nextColumns !== currentColumns) {
-          table.setColumns(nextColumns);
-          currentColumns = nextColumns;
+        if (tier !== currentTier) {
+          table.setColumns(tier.columns);
+          currentTier = tier;
         }
         lines.push(...table.render(width));
         lines.push(
           line(
-            `${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; ${width < 60 ? "columns hidden; " : ""}preview only`,
+            `${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; ${tier.hiddenLabels.length ? "columns hidden; " : ""}preview only`,
           ),
         );
       }

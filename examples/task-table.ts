@@ -63,8 +63,19 @@ export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
     overflow: "ellipsis",
   },
 ];
-const primaryColumns = taskColumnDefinitions.slice(0, 2);
-const nameColumn = taskColumnDefinitions.slice(0, 1);
+type TaskColumnTier = {
+  readonly columns: readonly TableColumn<Task>[];
+  readonly hiddenLabels: readonly string[];
+};
+const fullTier: TaskColumnTier = { columns: taskColumnDefinitions, hiddenLabels: [] };
+const primaryTier: TaskColumnTier = {
+  columns: taskColumnDefinitions.slice(0, 2),
+  hiddenLabels: ["Time"],
+};
+const nameTier: TaskColumnTier = {
+  columns: taskColumnDefinitions.slice(0, 1),
+  hiddenLabels: ["Status", "Time"],
+};
 
 /** Consumer-owned reading width; pass available content width after any insets. */
 export const taskReadingWidth = 100;
@@ -73,8 +84,8 @@ export function taskViewportWidth(availableWidth: number): number {
 }
 
 /** Consumer policy: elapsed time disappears below 80, status below 40. */
-export function taskColumns(width: number): readonly TableColumn<Task>[] {
-  return width >= 80 ? taskColumnDefinitions : width >= 40 ? primaryColumns : nameColumn;
+export function taskColumns(width: number): TaskColumnTier {
+  return width >= 80 ? fullTier : width >= 40 ? primaryTier : nameTier;
 }
 
 /** Shared responsive fixture; the core still enforces every supplied minimum. */
@@ -89,14 +100,14 @@ export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table
 
 /** Mount this view, but keep updating rows on the underlying Table. */
 export function taskTableView(table: Table<Task>): Component {
-  let current: readonly TableColumn<Task>[] | undefined;
+  let current: TaskColumnTier | undefined;
   return {
     render: availableWidth => {
       const width = taskViewportWidth(availableWidth);
       const next = taskColumns(width);
       // Only a breakpoint crossing changes columns; retain same-width caching.
       if (next !== current) {
-        table.setColumns(next);
+        table.setColumns(next.columns);
         current = next;
       }
       return table.render(width);
