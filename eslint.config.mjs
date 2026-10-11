@@ -13,7 +13,7 @@ export default defineConfig(
     rules: { "no-unused-vars": ["error", { ignoreRestSiblings: true }] },
   },
   {
-    files: ["src/**/*.ts", "examples/**/*.ts"],
+    files: ["src/**/*.ts", "examples/**/*.ts", "test/**/*.ts"],
     extends: [tseslint.configs.recommendedTypeChecked],
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }],

@@ -60,19 +60,12 @@ export function createTaskPicker(
   let height = screenHeight(tui.terminal.rows);
   let lines: string[] = [];
   let visible = false;
-  const sorts: readonly (RowSortOptions | undefined)[] = [
-    undefined,
-    { columnId: "name", direction: "ascending" },
-    { columnId: "name", direction: "descending" },
-    { columnId: "time", direction: "ascending" },
-    { columnId: "time", direction: "descending" },
-  ];
-  const labels = [
-    "task order",
-    "task ascending",
-    "task descending",
-    "time ascending",
-    "time descending",
+  const sorts: readonly { label: string; sort?: RowSortOptions }[] = [
+    { label: "task order" },
+    { label: "task ascending", sort: { columnId: "name", direction: "ascending" } },
+    { label: "task descending", sort: { columnId: "name", direction: "descending" } },
+    { label: "time ascending", sort: { columnId: "time", direction: "ascending" } },
+    { label: "time descending", sort: { columnId: "time", direction: "descending" } },
   ];
   let sortIndex = 0;
   const hint = (action: Parameters<KeybindingsManager["getKeys"]>[0], label: string) =>
@@ -128,7 +121,7 @@ export function createTaskPicker(
         extras.push(hint("tui.select.down", "next row"));
     }
     if (focused && sortShortcutAvailable)
-      extras.push(rawKeyHint("s", `sort: ${labels[(sortIndex + 1) % sorts.length]}`));
+      extras.push(rawKeyHint("s", `sort: ${sorts[(sortIndex + 1) % sorts.length]!.label}`));
     if (focused && page > 0) extras.push(hint("tui.select.pageUp", "previous page"));
     if (focused && page < pages.length - 1) extras.push(hint("tui.select.pageDown", "next page"));
     for (const item of extras)
@@ -143,7 +136,7 @@ export function createTaskPicker(
       return;
     }
     const caption = theme().style(
-      `${labels[sortIndex]}${pages.length ? ` · page ${page + 1}/${pages.length}` : ""} · Task picker`,
+      `${sorts[sortIndex]!.label}${pages.length ? ` · page ${page + 1}/${pages.length}` : ""} · Task picker`,
       { fg: "accent", bold: true },
     );
     const body = !pages.length
@@ -173,7 +166,7 @@ export function createTaskPicker(
   };
   const updateRows = (next: readonly Task[]) => {
     if (closed) return;
-    const sort = sorts[sortIndex];
+    const sort = sorts[sortIndex]!.sort;
     const nextOrdered = sort ? sortRows(next, taskColumnDefinitions, sort) : next;
     selection.setRows(nextOrdered); // No callbacks: reconcile and present as one batch.
     rows = next;
@@ -181,9 +174,8 @@ export function createTaskPicker(
     refit();
     tui.requestRender();
   };
+  selection.first(); // Deliberate entry selection before the first presentation.
   refit();
-  selection.first(); // Deliberate entry selection, after view wiring.
-  present();
   return {
     get focused() {
       return focused;

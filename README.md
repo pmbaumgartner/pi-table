@@ -11,189 +11,39 @@ The package is private: `@local/pi-table` **0.1.0**, licensed under
 manual testing; the package name is retained for testing, not approved for a
 public release. Publication is not authorized.
 
-## Public API
+## Quick start
+
+Define columns, render at the available width, and replace rows when data changes:
 
 ```ts
-import { Table, type TableColumn, type TableTheme } from "@local/pi-table";
+import { Table } from "@local/pi-table";
 
 type Task = { name: string; seconds: number };
-const columns: readonly TableColumn<Task>[] = [
-  { id: "name", header: "Task", value: task => task.name, minWidth: 4 },
-  {
-    id: "time",
-    header: "Time",
-    value: task => `${task.seconds}s`,
-    width: 8,
-    align: "right",
-    overflow: "ellipsis",
-  },
-];
-const theme: TableTheme<Task> = { header: text => text };
 const table = new Table<Task>({
-  columns,
+  columns: [
+    { id: "name", header: "Task", value: task => task.name },
+    { id: "time", header: "Time", value: task => task.seconds, align: "right" },
+  ],
   rows: [{ name: "Build", seconds: 3 }],
-  theme,
-  border: "rounded",
-  expand: true,
 });
 
-const lines: string[] = table.render(80);
-const layout = table.measure(80); // Same cached layout; layout.height === lines.length.
+const lines = table.render(80);
 table.setRows([{ name: "Build", seconds: 4 }]);
-table.setColumns(columns);
-table.setTheme(theme); // Pass {} to remove decorators.
-table.setOptions({ columns, rows: [] }); // Full replacement: defaults, no theme.
-table.invalidate(); // Also required after external dependency mutations.
-// In a Pi host update handler, request a redraw after batching changes:
+// In a Pi host update handler, request a redraw after changing rows:
 // tui.requestRender();
 ```
 
-`new Table<Row>(options: TableOptions<Row>)` requires `columns` and `rows`.
-Optional settings are `border`, `showHeader`, `showRowSeparators`, `padding`,
-`expand`, `emptyText`, `selection` and `theme`; their defaults and constraints are below.
-`render(width: number): string[]`, `measure(width: number): TableMeasurement`
-and `invalidate(): void` retain their binding
-when passed to a component wrapper. `setRows(readonly Row[])`,
-`setColumns(readonly TableColumn<Row>[])` and `setTheme(TableTheme<Row>)` return
-`void`. `setOptions(options: TableOptions<Row>): void` replaces the entire
-configuration, not a partial patch: `columns` and `rows` are required, omitted
-optional settings reset to their defaults, and omitting `theme` removes styling.
-Use the convenience setters to change only rows, columns, theme or selection. There is no
-disposal or input API.
+The table is a Pi component: mount it in your host container or return it from
+a component factory. It handles terminal widths and literal text; the host owns
+input, actions, and redraw scheduling.
 
-The entry point exports `Table`, `sortRows`, `RowSelection`, and the types `CellValue`, `Alignment`,
-`CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
-`TableOptions<Row>`, `TableTheme<Row>`, `TableMeasurement`, `TableRowRange`,
-`SortDirection`, `RowSortOptions`, `SelectedRow<Row>`, `RowSelectionChange<Row>`,
-`RowSelectionOptions<Row>`, `TableSelection` and `SelectionMarkerContext<Row>`.
-Accessors return literal strings,
-numbers, booleans, `null` or `undefined`: `0` and `false` remain visible, while
-nullish values become empty cells. Importing the library registers no commands
-and starts no timers; only the explicitly loaded examples do so.
-
-## Row sorting
-
-`sortRows(rows, columns, { columnId, direction })` returns a new array of the
-original rows. `SortDirection` is `"ascending" | "descending"`; ties preserve
-input order in both directions. Supply a pure synchronous `compare(a, b)` on
-sortable columns, returning a negative/zero/positive number like `Array.sort`.
-Comparators receive underlying rows, never formatted cells; there is no lexical
-fallback. `Table` ignores comparator metadata and never sorts automatically.
-
-```ts
-import { sortRows, type TableColumn } from "@local/pi-table";
-
-const definitions: readonly TableColumn<Task>[] = [
-  {
-    id: "time",
-    header: "Time",
-    value: row => `${row.seconds}s`,
-    compare: (a, b) => a.seconds - b.seconds,
-  },
-];
-// Sort the entire dataset BEFORE slicing or fitting height-budgeted pages.
-const ordered = sortRows(rows, definitions, {
-  columnId: "time",
-  direction: "descending",
-});
-table.setRows(ordered.slice(pageStart, pageEnd));
-```
-
-Keep full sorting definitions separately from any responsive display subset so
-hidden columns remain sortable. Unknown IDs throw `Error` with
-`Unknown sort column ID: "<id>"`; columns without `compare` throw `Error` with
-`Sort column "<id>" has no comparator`, even for empty input. Consumers own sort
-state, input, paging, and redraw requests; the helper mutates neither rows nor
-columns (comparators must also avoid mutation).
-
-## Row selection and caller-owned actions
-
-`RowSelection<Row>` owns identity over the **entire current ordered/filtered dataset**;
-`Table` only renders/measures its current slice. Hosts own input, focus, pages,
-actions and lifecycle. Neither object dispatches actions or schedules redraws.
-
-```ts
-import { RowSelection } from "@local/pi-table";
-const selection = new RowSelection({ rows, getRowId: row => row.id });
-selection.first(); // Construction is unselected; deliberate picker entry.
-selection.move("next"); // "previous" also supported; clamps at endpoints.
-selection.last();
-selection.select(null); // Clear; select(id) requires a current ID.
-selection.setRows(ordered); // Preserve identity across sorting/replacement.
-const selected = selection.getSelected(); // Fresh { id, row, rowIndex } or null.
-// Host confirm handler: capture once, then check current eligibility.
-if (selected && focused && visible && canChoose(selected.row)) {
-  choose(selected.row); // Direct synchronous dispatch belongs to the host.
-}
-```
-
-IDs must be unique nonempty strings, independent of sorted position. A pure
-synchronous `getRowId` snapshots IDs/order on construction and replacement;
-original row references are retained. Invalid IDs, duplicates or accessor failures
-leave existing rows and selection intact. Unknown `select(id)` throws without changing state.
-Removing the selected ID clears it; returning IDs and empty-to-populated updates
-never silently select. From no selection, next chooses first and previous last;
-empty navigation is a no-op.
-
-Optional `onSelectionChange({ previous, current, reason })` runs synchronously after
-commit only when selected ID, row reference or global index changes. Reasons are
-`navigation`, `programmatic`, `rows`. Descriptors are fresh snapshots; rows are not
-deep-cloned. Replace row objects and call `setRows` for observable updates;
-in-place mutation alone emits nothing. Callback exceptions propagate without rollback.
-Callbacks must not synchronously mutate the same controller.
-
-`TableSelection` is `{ rowIndex: number | null, focused: boolean }`:
-`table.setSelection({ rowIndex: selected ? selected.rowIndex - page.start : null,
-focused })` maps a **global controller index** to the **local Table slice index**.
-Providing selection, even null/out-of-range, reserves two content cells outside
-the left edge. Omission or `setSelection(undefined)` removes the gutter;
-full-replacement `setOptions` omission also removes it. Accepted presentation is
-copied; indices must be nonnegative safe integers or null. Invalid setters preserve
-configuration/cache. Selection setters always invalidate but never emit events.
-
-Focused/unfocused first-line markers are `→ `/`• ` (`> `/`* ` for ASCII borders).
-Headers, continuation lines and unselected rows reserve blank gutter space.
-Cell callbacks receive `selected` and `selectionFocused` on every physical segment,
-including filler blanks. `theme.selectionMarker(text, { row, rowIndex, focused })`
-receives a local index and follows the same pure, width-preserving, self-closing SGR
-contract as other decorators. Decorate the identifying cell/marker in live accent
-when focused and the unfocused marker quietly; plain markers still work without color.
-
-On data/order or geometry changes, reconcile the full controller, fit candidates
-with gutter enabled, then restore the selected slice/local index before displaying.
-Measurements change Table rows but not controller identity. Selection-only navigation
-reuses page boundaries; focus/theme changes require presentation invalidation, not
-refitting. Batch updates and request one redraw, including row updates that emit no
-selection event. Rendering should return prepared output without domain mutations
-or I/O. Empty datasets have no synthetic page or confirm action. A selected row
-that cannot fit keeps its identity but cannot be activated until visible.
-
-### Optional async host recipe
-
-V1's picker is synchronous. For an optional async action, capture row/ID before
-awaiting, check current eligibility/permissions and set pending synchronously:
-
-```ts
-const target = selection.getSelected();
-if (!target || pending || closed || !canRun(target.row)) return;
-pending = true;
-const version = viewVersion;
-try {
-  const result = await run(target.row, target.id);
-  if (!closed && version === viewVersion) showSuccess(result);
-} catch (error) {
-  if (!closed && version === viewVersion) showError(error);
-} finally {
-  if (!closed && version === viewVersion) pending = false;
-}
-```
-
-The caller decides navigation while pending, cancellation support, progress/error
-surfaces, and whether success closes the UI. If replacing the view increments
-`viewVersion`, initialize that view's pending state before accepting another action. Dismissal is not rollback: abort only
-operations supporting abort. Async previews likewise catch their own errors and
-ignore stale/closed-view results. No action runner, pending lifecycle or error
-subsystem belongs to the library.
+- **Mount a table:** [widget and screen examples](#integration-examples).
+- **Size and style it:** [rendering](#current-rendering), [borders](#borders-and-separators),
+  and [live Pi themes](#live-pi-theme-recipe).
+- **Update configuration:** [API reference](#api-reference) and [cache/invalidation](#cache-and-updates).
+- **Add interaction:** [sorting](#row-sorting), [selection](#row-selection-and-caller-owned-actions),
+  and [height measurements](#layout-measurements).
+- **Render a tool result:** [opt-in recipe](docs/tool-result.md).
 
 ## Current rendering
 
@@ -345,6 +195,167 @@ a setter or `invalidate()` before rendering again. The host must also schedule r
 (e.g. `requestRender()`); invalidation alone does not redraw. The renderer owns no
 resources and needs no disposal hook.
 
+## API reference
+
+`new Table<Row>(options: TableOptions<Row>)` requires `columns` and `rows`.
+Optional settings are `border`, `showHeader`, `showRowSeparators`, `padding`,
+`expand`, `emptyText`, `selection` and `theme`; see [rendering](#current-rendering)
+and [selection](#row-selection-and-caller-owned-actions) for defaults and constraints.
+`render(width: number): string[]`, `measure(width: number): TableMeasurement`
+and `invalidate(): void` retain their binding
+when passed to a component wrapper. `setRows(readonly Row[])`,
+`setColumns(readonly TableColumn<Row>[])` and `setTheme(TableTheme<Row>)` return
+`void`. `setOptions(options: TableOptions<Row>): void` replaces the entire
+configuration, not a partial patch: `columns` and `rows` are required, omitted
+optional settings reset to their defaults, and omitting `theme` removes styling.
+Use the convenience setters to change only rows, columns, theme or selection. There is no
+disposal or input API.
+
+The entry point exports `Table`, `sortRows`, `RowSelection`, and the types `CellValue`, `Alignment`,
+`CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
+`TableOptions<Row>`, `TableTheme<Row>`, `TableMeasurement`, `TableRowRange`,
+`SortDirection`, `RowSortOptions`, `SelectedRow<Row>`, `RowSelectionChange<Row>`,
+`RowSelectionOptions<Row>`, `TableSelection` and `SelectionMarkerContext<Row>`.
+Accessors return literal strings,
+numbers, booleans, `null` or `undefined`: `0` and `false` remain visible, while
+nullish values become empty cells. Importing the library registers no commands
+and starts no timers; only the explicitly loaded examples do so.
+
+```ts
+const layout = table.measure(80); // Shares the render cache.
+table.setColumns(columns);
+table.setTheme(theme); // Pass {} to remove decorators.
+table.setOptions({ columns, rows: [] }); // Full replacement: defaults, no theme.
+table.invalidate(); // Required after external dependency mutations.
+```
+
+The update examples assume your own `table`, `columns`, and `theme` values.
+After batching host-initiated changes, request a redraw with `tui.requestRender()`.
+
+## Row sorting
+
+`sortRows(rows, columns, { columnId, direction })` returns a new array of the
+original rows. `SortDirection` is `"ascending" | "descending"`; ties preserve
+input order in both directions. Supply a pure synchronous `compare(a, b)` on
+sortable columns, returning a negative/zero/positive number like `Array.sort`.
+Comparators receive underlying rows, never formatted cells; there is no lexical
+fallback. `Table` ignores comparator metadata and never sorts automatically.
+
+```ts
+import { sortRows, type TableColumn } from "@local/pi-table";
+
+const definitions: readonly TableColumn<Task>[] = [
+  {
+    id: "time",
+    header: "Time",
+    value: row => `${row.seconds}s`,
+    compare: (a, b) => a.seconds - b.seconds,
+  },
+];
+// Sort the entire dataset BEFORE slicing or fitting height-budgeted pages.
+const ordered = sortRows(rows, definitions, {
+  columnId: "time",
+  direction: "descending",
+});
+table.setRows(ordered.slice(pageStart, pageEnd));
+```
+
+Keep full sorting definitions separately from any responsive display subset so
+hidden columns remain sortable. Unknown IDs throw `Error` with
+`Unknown sort column ID: "<id>"`; columns without `compare` throw `Error` with
+`Sort column "<id>" has no comparator`, even for empty input. Consumers own sort
+state, input, paging, and redraw requests; the helper mutates neither rows nor
+columns (comparators must also avoid mutation).
+
+## Row selection and caller-owned actions
+
+`RowSelection<Row>` owns identity over the **entire current ordered/filtered dataset**;
+`Table` only renders/measures its current slice. Hosts own input, focus, pages,
+actions and lifecycle. Neither object dispatches actions or schedules redraws.
+
+```ts
+import { RowSelection } from "@local/pi-table";
+const selection = new RowSelection({ rows, getRowId: row => row.id });
+selection.first(); // Construction is unselected; deliberate picker entry.
+selection.move("next"); // "previous" also supported; clamps at endpoints.
+selection.last();
+selection.select(null); // Clear; select(id) requires a current ID.
+selection.setRows(ordered); // Preserve identity across sorting/replacement.
+const selected = selection.getSelected(); // Fresh { id, row, rowIndex } or null.
+// Host confirm handler: capture once, then check current eligibility.
+if (selected && focused && visible && canChoose(selected.row)) {
+  choose(selected.row); // Direct synchronous dispatch belongs to the host.
+}
+```
+
+IDs must be unique nonempty strings, independent of sorted position. A pure
+synchronous `getRowId` snapshots IDs/order on construction and replacement;
+original row references are retained. Invalid IDs, duplicates or accessor failures
+leave existing rows and selection intact. Unknown `select(id)` throws without changing state.
+Removing the selected ID clears it; returning IDs and empty-to-populated updates
+never silently select. From no selection, next chooses first and previous last;
+empty navigation is a no-op.
+
+Optional `onSelectionChange({ previous, current, reason })` runs synchronously after
+commit only when selected ID, row reference or global index changes. Reasons are
+`navigation`, `programmatic`, `rows`. Descriptors are fresh snapshots; rows are not
+deep-cloned. Replace row objects and call `setRows` for observable updates;
+in-place mutation alone emits nothing. Callback exceptions propagate without rollback.
+Callbacks must not synchronously mutate the same controller.
+
+`TableSelection` is `{ rowIndex: number | null, focused: boolean }`:
+`table.setSelection({ rowIndex: selected ? selected.rowIndex - page.start : null,
+focused })` maps a **global controller index** to the **local Table slice index**.
+Providing selection, even null/out-of-range, reserves two content cells outside
+the left edge. Omission or `setSelection(undefined)` removes the gutter;
+full-replacement `setOptions` omission also removes it. Accepted presentation is
+copied; indices must be nonnegative safe integers or null. Invalid setters preserve
+configuration/cache. Selection setters always invalidate but never emit events.
+
+Focused/unfocused first-line markers are `→ `/`• ` (`> `/`* ` for ASCII borders).
+Headers, continuation lines and unselected rows reserve blank gutter space.
+Cell callbacks receive `selected` and `selectionFocused` on every physical segment,
+including filler blanks. `theme.selectionMarker(text, { row, rowIndex, focused })`
+receives a local index and follows the same pure, width-preserving, self-closing SGR
+contract as other decorators. Decorate the identifying cell/marker in live accent
+when focused and the unfocused marker quietly; plain markers still work without color.
+
+On data/order or geometry changes, reconcile the full controller, fit candidates
+with gutter enabled, then restore the selected slice/local index before displaying.
+Measurements change Table rows but not controller identity. Selection-only navigation
+reuses page boundaries; focus/theme changes require presentation invalidation, not
+refitting. Batch updates and request one redraw, including row updates that emit no
+selection event. Rendering should return prepared output without domain mutations
+or I/O. Empty datasets have no synthetic page or confirm action. A selected row
+that cannot fit keeps its identity but cannot be activated until visible.
+
+### Optional async host recipe
+
+V1's picker is synchronous. For an optional async action, capture row/ID before
+awaiting, check current eligibility/permissions and set pending synchronously:
+
+```ts
+const target = selection.getSelected();
+if (!target || pending || closed || !canRun(target.row)) return;
+pending = true;
+const version = viewVersion;
+try {
+  const result = await run(target.row, target.id);
+  if (!closed && version === viewVersion) showSuccess(result);
+} catch (error) {
+  if (!closed && version === viewVersion) showError(error);
+} finally {
+  if (!closed && version === viewVersion) pending = false;
+}
+```
+
+The caller decides navigation while pending, cancellation support, progress/error
+surfaces, and whether success closes the UI. If replacing the view increments
+`viewVersion`, initialize that view's pending state before accepting another action. Dismissal is not rollback: abort only
+operations supporting abort. Async previews likewise catch their own errors and
+ignore stale/closed-view results. No action runner, pending lifecycle or error
+subsystem belongs to the library.
+
 ## Integration examples
 
 The local tarball includes `docs/` and `examples/`, including the shared example
@@ -492,7 +503,7 @@ npm pack --dry-run
 ```
 
 `npm run check` is the local and CI gate: formatting, linting, strict TypeScript
-checking (including examples), and the built-in Node.js test runner. ESLint uses
+checking (including examples and compile-time API tests), and the built-in Node.js test runner. ESLint uses
 the TypeScript-aware recommended rules for source and examples, and recommended
 JavaScript rules for tests, benchmarks, and tooling. Linting builds first because
 examples import the package's generated declarations.

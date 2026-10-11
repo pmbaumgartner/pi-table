@@ -14,25 +14,38 @@ export interface RowSortOptions {
   direction: SortDirection;
 }
 
-export interface TableColumn<Row> {
+interface ColumnDefinition<Row> {
   id: string;
   header: string;
   /** Pure synchronous accessor; external dependency changes require invalidation. */
   value: (row: Row) => CellValue;
   /** Pure synchronous row comparator for sortRows; Table ignores this metadata. */
   compare?: (a: Row, b: Row) => number;
-  /** Positive safe integer content width, excluding padding; excludes min/max/grow. */
-  width?: number;
-  /** Automatic minimum: positive safe integer, default 1. */
-  minWidth?: number;
-  /** Automatic cap: positive safe integer >= minimum; absent means uncapped. */
-  maxWidth?: number;
-  /** Finite nonnegative surplus weight (default 1); zero still gets natural sizing. */
-  grow?: number;
   align?: Alignment;
   /** Default wrap; ellipsis truncates each explicit line with Pi's default ... . */
   overflow?: CellOverflow;
 }
+
+/** Fixed content width or automatic sizing, never both. */
+export type TableColumn<Row> = ColumnDefinition<Row> &
+  (
+    | {
+        /** Positive safe integer content width, excluding padding. */
+        width: number;
+        minWidth?: never;
+        maxWidth?: never;
+        grow?: never;
+      }
+    | {
+        width?: never;
+        /** Automatic minimum: positive safe integer, default 1. */
+        minWidth?: number;
+        /** Automatic cap: positive safe integer >= minimum; absent means uncapped. */
+        maxWidth?: number;
+        /** Finite nonnegative surplus weight (default 1); zero still gets natural sizing. */
+        grow?: number;
+      }
+  );
 
 export interface CellContext<Row> {
   row: Row;
