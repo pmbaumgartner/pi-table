@@ -451,7 +451,10 @@ const view = {
       table.setColumns(next.columns); // Invalidates only when the tier changes.
       current = next;
     }
-    return table.render(width);
+    const lines = table.render(width);
+    const notice = hiddenColumnNotice(next.hiddenLabels); // examples/hidden-columns.ts
+    if (notice && width > 0) lines.push(truncateToWidth(ctx.ui.theme.fg("muted", notice), width));
+    return lines;
   },
   invalidate: () => table.invalidate(),
 };
@@ -462,7 +465,12 @@ The widget's `taskTableView` implements this wrapper; inspection applies the sam
 selected tier to its display and page-fitting probe at the same effective width.
 Each tier pairs stable `columns` with `hiddenLabels`: `[]` at full width,
 `["Time"]` below 48, and `["Status", "Time"]` below 40. Consumers can use this
-metadata for disclosure without duplicating breakpoint decisions. Keep tiers and
+metadata for disclosure without duplicating breakpoint decisions. Both show a muted,
+consumer-owned line outside the Table: `Hidden: Time · widen to show`, or
+`Hidden: Status · Time · widen to show`. No hidden fields means no notice;
+shrinking/growing updates columns and notice together. Notices truncate to the
+available width, so tiny layouts cannot show every label; widening restores them.
+Keep tiers and
 column arrays outside render so same-tier updates do not reinstall columns.
 This is an example-local recipe, not a public core API or breakpoint framework.
 Adapt
@@ -488,8 +496,10 @@ Pi clamps it to the remaining terminal space. Two native DynamicBorder boundarie
 a caption and one hint line consume four content lines; no nested box is added. Its visibility callback
 supplies terminal dimensions; subtract the margins before the shared width helper
 derives the same effective
-width for controls, captions, paging and table rendering. Public `tui.terminal.rows` minus vertical margins and chrome
-supplies the table height budget. The Table reserves its own gutter; do not subtract it twice. This is not a valid
+width for controls, captions, paging and table rendering. Public `tui.terminal.rows` minus vertical margins, chrome,
+and the disclosure line (when shown) supplies the table height budget.
+Disclosure is suppressed when there is not room for it plus chrome and a body/fallback
+line; configured close controls take priority and disclosure returns with space. The Table reserves its own gutter; do not subtract it twice. This is not a valid
 budget for ordinary custom screens or nested components. If a row cannot fit,
 inspection shows a notice; if controls consume the budget, it retains the configured
 close hint and a resize notice when space permits. At extreme widths text cannot all be

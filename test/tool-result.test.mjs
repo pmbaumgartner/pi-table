@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth, truncateToWidth } from "@earendil-works/pi-tui";
 const {
   default: extension,
   todoResultView,
@@ -60,7 +60,17 @@ test("todo tiers describe omitted fields and restore full values on growth", () 
     assert.match(lines[2], /Review staging/);
     assert.match(lines[3], /Review production/);
     assert.match(lines[4], /Publish release/);
-    assert.equal(lines.length, 8, "multiline values stay single-line in preview");
+    assert.equal(lines.length, hidden.length ? 9 : 8, "only disclosure adds a line");
+    assert.deepEqual(
+      lines.filter(line => line.startsWith("Hidden:")),
+      hidden.length
+        ? [
+            stripTerminalSequences(
+              truncateToWidth(`Hidden: ${hidden.join(" · ")} · widen to show`, width),
+            ),
+          ]
+        : [],
+    );
   }
   assert.equal(todoColumns(80), full);
 });
@@ -75,7 +85,10 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
   for (const width of [120, 80, 41, 40, 39, 29, 28, 27, 9, 2, 0, 28, 40, 80]) {
     const lines = view.render(width);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    assert.ok(lines.length <= 10, "one physical line per preview row");
+    assert.ok(
+      lines.length <= (todoColumns(width).hiddenLabels.length ? 11 : 10),
+      "bounded preview plus disclosure",
+    );
     if (width >= 40) {
       const output = plain(view, width);
       assert.match(output, /3 rows omitted/);
@@ -84,7 +97,10 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
       assert.doesNotMatch(output, /Unique5/);
       assert.match(output, /State/);
     }
-    if (width === 39) assert.doesNotMatch(plain(view, width), /State/);
+    if (width === 39) {
+      assert.doesNotMatch(stripTerminalSequences(lines[1]), /State/);
+      assert.match(plain(view, width), /Hidden: State · widen to show/);
+    }
     if (width === 2) assert.equal(lines[1], "..", "core minimum-width fallback remains");
   }
   view.invalidate();
@@ -95,7 +111,7 @@ test("expanded preview reuses layouts and switches columns only at responsive br
   let tableThemeCalls = 0;
   const countingTheme = {
     fg: (token, text) => {
-      if (token === "muted" || token === "toolOutput") tableThemeCalls++;
+      if (token === "toolOutput") tableThemeCalls++;
       return text;
     },
   };

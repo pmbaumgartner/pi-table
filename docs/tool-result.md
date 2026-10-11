@@ -45,8 +45,11 @@ counts, no dataset. Expanded using Pi's configured tools-expand binding
 (default Ctrl+O): at most five single-line rows, capped at 100 columns. At less
 than 40 available content columns state disappears; below 28 only todo text remains. Whitespace
 is flattened **only in the preview**; cells use ellipsis. The footer discloses
-omitted rows (zero included), shortened values and hidden columns. Very narrow
-terminals may truncate notices as well; expand the terminal for their full text.
+omitted rows (zero included) and shortened values. A separate muted line outside
+Table identifies omitted fields: `Hidden: State · widen to show` below 40, or
+`Hidden: ID · State · widen to show` below 28. Full-column layouts show no
+hidden-column notice. Very narrow terminals truncate notices too; widening restores
+both the fields and their disclosure, without promising every label at tiny widths.
 
 Run `/table-todo-detail` for the latest final list on the current branch, or
 `/table-todo-detail <result ID>` for a specific list. The expanded preview prints
@@ -74,7 +77,8 @@ and error state. The consumer-owned `todoColumns(width)` recipe returns stable
 `{ columns, hiddenLabels }` tiers at the effective preview width (available width
 capped at 100). Hidden labels are `[]` at 40 and above, `["State"]` below 40,
 and `["ID", "State"]` below 28. The selected tier supplies both the Table columns
-and the existing generic hidden-column footer; growing restores the full fields.
+and the field-specific hidden-column disclosure, with no separate breakpoint
+predicate; growing restores the full fields and suppresses the notice.
 The unbordered full/ID-only/text-only tiers reserve 15/8/2 cells for fixed
 fields and padding, with no selection gutter. At 40/28, text retains 25/20 cells
 (including any `...`), enough to compare ordinary action/object prefixes. Text-only

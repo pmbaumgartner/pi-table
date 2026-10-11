@@ -34,7 +34,7 @@ export default function widgetExample(pi: ExtensionAPI): void {
       ctx.ui.setWidget("table-demo", tui => {
         const table = createTaskTable(() => ctx.ui.theme);
         const panel = new Container();
-        panel.addChild(taskTableView(table));
+        panel.addChild(taskTableView(table, () => ctx.ui.theme));
         let tick = 0;
         const timer = setInterval(() => {
           // setRows invalidates; existing decorators read the active theme.

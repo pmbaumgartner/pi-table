@@ -6,6 +6,7 @@ import {
   TUI_KEYBINDINGS,
   stripTerminalSequences,
   visibleWidth,
+  truncateToWidth,
 } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
@@ -87,6 +88,20 @@ test("task tiers describe omitted fields and restore stable columns on growth", 
     const output = view.render(width).map(stripTerminalSequences).join("\n");
     assert.equal(/Running/.test(output), !hidden.includes("Status"));
     assert.equal(/0s/.test(output), !hidden.includes("Time"));
+    const notice = view
+      .render(width)
+      .map(stripTerminalSequences)
+      .filter(line => line.startsWith("Hidden:"));
+    assert.deepEqual(
+      notice,
+      hidden.length
+        ? [
+            stripTerminalSequences(
+              truncateToWidth(`Hidden: ${hidden.join(" · ")} · widen to show`, width),
+            ),
+          ]
+        : [],
+    );
   }
   assert.equal(taskColumns(100), full, "growth restores the original tier");
 });
@@ -178,7 +193,7 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
   assert.ok(narrow.length > view.render(80).length, "primary names wrap at narrow widths");
   assert.match(narrow.map(stripTerminalSequences).join("\n"), /第二行/);
   assert.ok(narrow.every(line => visibleWidth(line) <= 40));
-  assert.equal(view.render(9).map(stripTerminalSequences).join("\n"), "Needs ...");
+  assert.equal(stripTerminalSequences(view.render(9)[0]), "Needs ...");
   assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
   table.setRows([{ id: "new", name: "New task", status: "Done", seconds: 4 }]);
   assert.match(view.render(40).map(stripTerminalSequences).join("\n"), /New task\s+Done/);
@@ -485,7 +500,11 @@ test("picker fits complete responsive pages without transient display rows or se
     const lines = picker.render(width);
     assert.ok(lines.length <= 12, "picker fits host height including chrome");
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    const body = lines.map(stripTerminalSequences).join("\n");
+    const noticeLines = taskColumns(width).hiddenLabels.length ? 1 : 0;
+    const body = lines
+      .slice(2, -2 - noticeLines)
+      .map(stripTerminalSequences)
+      .join("\n");
     for (const row of rows) {
       assert.equal(
         body.split(row.id).length - 1,
@@ -500,7 +519,7 @@ test("picker fits complete responsive pages without transient display rows or se
         new RegExp(`page ${page}/${total}\\b`),
       );
   };
-  // Eight body lines: one header, then seven one-line or three two-line rows.
+  // Eight body lines at full width; disclosure reserves one at reduced tiers.
   // At 49/48 all fields leave 30/29 name cells, so these rows switch height.
   // At 40 status leaves 27 cells; at 39 name-only leaves 35 (16 at 20).
   // Expected boundaries are independent of fitTablePages.
@@ -508,15 +527,15 @@ test("picker fits complete responsive pages without transient display rows or se
     [80, 7],
     [49, 7],
     [48, 3],
-    [47, 7],
+    [47, 6],
     [41, 3],
     [40, 3],
-    [39, 7],
+    [39, 6],
     [20, 3],
-    [39, 7],
+    [39, 6],
     [40, 3],
     [41, 3],
-    [47, 7],
+    [47, 6],
     [48, 3],
     [49, 7],
     [80, 7],
@@ -575,8 +594,12 @@ test("picker changes display columns only when its inset-adjusted tier changes",
     assert.equal(installed.length, before + (tier === previous ? 0 : 1));
     previous = tier;
     const output = picker.render().map(stripTerminalSequences).join("\n");
-    assert.equal(/\bStatus\b/.test(output), !tier.hiddenLabels.includes("Status"));
-    assert.equal(/\bTime\b/.test(output), !tier.hiddenLabels.includes("Time"));
+    const header = picker.render().map(stripTerminalSequences)[2];
+    assert.equal(/\bStatus\b/.test(header), !tier.hiddenLabels.includes("Status"));
+    assert.equal(/\bTime\b/.test(header), !tier.hiddenLabels.includes("Time"));
+    assert.equal(output.includes("Hidden:"), tier.hiddenLabels.length > 0);
+    if (tier.hiddenLabels.length)
+      assert.match(output, new RegExp(`Hidden: ${tier.hiddenLabels.join(" · ")} · widen to show`));
   }
 });
 
@@ -692,7 +715,7 @@ test("picker reconciles refresh/removal, sorts full definitions and navigation d
   picker.handleInput("s");
   picker.handleInput("s");
   assert.match(plain(), /time descending/);
-  assert.doesNotMatch(plain(), /\bTime\b/);
+  assert.doesNotMatch(picker.render().map(stripTerminalSequences)[2], /\bTime\b/);
   assert.match(plain(), /→.*Task 02/);
   const replacement = rows.map(row => ({ ...row, name: row.name + " refreshed" }));
   picker.updateRows(replacement);
@@ -838,6 +861,53 @@ test("picker refreshes unselected rows and recovers from narrow or unknown geome
   picker.focused = true;
   picker.handleInput("\r");
   assert.deepEqual(results, [rows[0]], "recovery preserves the original target");
+});
+
+test("picker budgets disclosure and prioritizes configured close controls at small heights", () => {
+  initTheme("dark", false);
+  const rows = screenTasks().slice(0, 4);
+  const results = [];
+  const bindings = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.cancel": ["ctrl+x", "ctrl+c"],
+  });
+  const picker = createTaskPicker(
+    { terminal: { columns: 84, rows: 10 }, requestRender() {} },
+    () => plainTheme,
+    bindings,
+    row => results.push(row),
+    rows,
+  );
+  const lines = () => picker.render().map(stripTerminalSequences);
+  assert.doesNotMatch(lines().join("\n"), /Hidden:/);
+  assert.match(lines().join("\n"), /Task 03/);
+  picker.handleInput("\x1b[B"); // Task 02 remains selected through all geometry changes.
+  picker.prepareViewport(44, 10);
+  assert.match(lines().join("\n"), /Hidden: Time · widen to show/);
+  assert.match(lines().join("\n"), /→.*Task 02/);
+  assert.doesNotMatch(lines().join("\n"), /Task 03/, "disclosure costs a real row-budget line");
+  assert.equal(lines().length, 8);
+  for (const height of [8, 7, 6, 4]) {
+    picker.prepareViewport(44, height);
+    assert.ok(lines().length <= height - 2);
+    assert.ok(lines().every(line => visibleWidth(line) <= 40));
+    assert.ok(lines().some(line => line.startsWith("ctrl+x/ctrl+c close")));
+    if (height < 8) assert.doesNotMatch(lines().join("\n"), /Hidden:/);
+    picker.handleInput("\r");
+    assert.equal(results.length, 0, "non-fitting target cannot be confirmed");
+  }
+  picker.prepareViewport(13, 10);
+  assert.ok(lines().every(line => visibleWidth(line) <= 9));
+  picker.handleInput("\r");
+  assert.equal(results.length, 0);
+  picker.prepareViewport(43, 10);
+  assert.match(lines().join("\n"), /Hidden: Status · Time · widen to show/);
+  assert.match(lines().join("\n"), /→.*Task 02/);
+  picker.prepareViewport(84, 10);
+  assert.doesNotMatch(lines().join("\n"), /Hidden:/);
+  assert.match(lines().join("\n"), /→.*Task 02/);
+  assert.match(lines().join("\n"), /Task 03/);
+  picker.handleInput("\x18");
+  assert.deepEqual(results, [undefined], "configured cancellation still closes");
 });
 
 test("picker command distinguishes chosen task from cancellation and reopens fresh", async () => {

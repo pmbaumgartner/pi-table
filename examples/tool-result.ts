@@ -1,6 +1,7 @@
 import type { ExtensionAPI, Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { Table, type TableColumn } from "@local/pi-table";
+import { hiddenColumnNotice } from "./hidden-columns.js";
 
 // Adapter for the installed Pi examples/extensions/todo.ts list result contract.
 // No tool execution, result rewriting, or automatic library registration.
@@ -110,9 +111,11 @@ export function todoResultView(
           currentTier = tier;
         }
         lines.push(...table.render(width));
+        const notice = hiddenColumnNotice(tier.hiddenLabels);
+        if (notice) lines.push(line(theme.fg("muted", notice)));
         lines.push(
           line(
-            `${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; ${tier.hiddenLabels.length ? "columns hidden; " : ""}preview only`,
+            `${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; preview only`,
           ),
         );
       }

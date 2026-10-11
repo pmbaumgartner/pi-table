@@ -21,6 +21,7 @@ import {
   type Task,
 } from "./task-table.js";
 import { fitTablePages, type TablePage } from "./height-paging.js";
+import { hiddenColumnNotice } from "./hidden-columns.js";
 
 const screenMargin = { top: 1, bottom: 1, left: 2, right: 2 };
 const screenWidth = (columns: number) => taskViewportWidth(Math.max(1, columns - 4));
@@ -95,6 +96,13 @@ export function createTaskPicker(
       selected.rowIndex < pages[page]!.end,
     );
 
+  // Keep a body/fallback line and all close chrome before spending a line on disclosure.
+  const disclosure = () =>
+    height >= screenChromeHeight + 2 && currentTier
+      ? hiddenColumnNotice(currentTier.hiddenLabels)
+      : undefined;
+  const tableBudget = () => height - screenChromeHeight - (disclosure() ? 1 : 0);
+
   const present = () => {
     const selected = selection.getSelected();
     if (selected)
@@ -108,7 +116,7 @@ export function createTaskPicker(
       rowIndex: selected && slice ? selected.rowIndex - slice.start : null,
       focused,
     });
-    const budget = height - screenChromeHeight;
+    const budget = tableBudget();
     const measured = table.measure(width);
     visible = Boolean(
       slice?.fits && measured.status === "ready" && measured.height <= budget && budget >= 1,
@@ -149,6 +157,7 @@ export function createTaskPicker(
       ...boundary.render(width),
       truncateToWidth(caption, width),
       ...body,
+      ...(disclosure() ? [truncateToWidth(theme().fg("muted", disclosure()!), width)] : []),
       controls,
       ...boundary.render(width),
     ];
@@ -164,7 +173,7 @@ export function createTaskPicker(
       probe,
       ordered,
       width,
-      Number.isSafeInteger(height) ? Math.max(0, height - screenChromeHeight) : 0,
+      Number.isSafeInteger(height) ? Math.max(0, tableBudget()) : 0,
     );
     present();
   };

@@ -1,5 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
+import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { hiddenColumnNotice } from "./hidden-columns.js";
 import type { TableColumn, TableTheme } from "@local/pi-table";
 import { Table } from "@local/pi-table";
 
@@ -99,7 +100,7 @@ export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table
 }
 
 /** Mount this view, but keep updating rows on the underlying Table. */
-export function taskTableView(table: Table<Task>): Component {
+export function taskTableView(table: Table<Task>, theme?: () => Theme): Component {
   let current: TaskColumnTier | undefined;
   return {
     render: availableWidth => {
@@ -110,7 +111,11 @@ export function taskTableView(table: Table<Task>): Component {
         table.setColumns(next.columns);
         current = next;
       }
-      return table.render(width);
+      const lines = table.render(width);
+      const notice = hiddenColumnNotice(next.hiddenLabels);
+      if (notice && width > 0)
+        lines.push(truncateToWidth(theme ? theme().fg("muted", notice) : notice, width));
+      return lines;
     },
     invalidate: () => table.invalidate(),
   };
