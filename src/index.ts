@@ -1,6 +1,6 @@
 export { Table } from "./table.js";
 export { sortRows } from "./sort.js";
-export { RowSelection } from "./selection.js";
+export { RowSelectionController } from "./selection.js";
 export type {
   SelectedRow,
   RowSelectionChange,
@@ -17,6 +17,6 @@ export type {
   TableMeasurement,
   TableRowRange,
   TableTheme,
-  TableSelection,
+  TableSelectionPresentation,
   SelectionMarkerContext,
 } from "./types.js";

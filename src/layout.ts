@@ -42,15 +42,15 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
   }
 }
 
-/** BigInt totals keep impossible configurations exact, including decoration overhead. */
+/** BigInt totals keep impossible configurations exact, including horizontal overhead. */
 export function requiredWidth<Row>(
   columns: readonly TableColumn<Row>[],
   padding: number,
-  decoration = 0,
+  extraWidth = 0,
 ): bigint {
   return columns.reduce(
     (sum, c) => sum + BigInt(c.width ?? c.minWidth ?? 1) + 2n * BigInt(padding),
-    BigInt(decoration),
+    BigInt(extraWidth),
   );
 }
 

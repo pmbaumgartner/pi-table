@@ -6,7 +6,7 @@ export interface TablePage {
   fits: boolean;
 }
 
-/** Consumer policy: fit complete rows, measuring each candidate at its own widths.
+/** Extension policy: fit complete rows, measuring each candidate at its own widths.
  * Deliberately bounded to small inspection datasets; not virtualization.
  * Mutates an example-local probe table, never the displayed table.
  */

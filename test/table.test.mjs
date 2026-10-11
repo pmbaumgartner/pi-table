@@ -280,7 +280,7 @@ test("measurement shares rendering cache and returns independent metadata", () =
   assert.deepEqual(first, {
     height: 2,
     headerHeight: 0,
-    frameHeight: 0,
+    tableOverheadHeight: 0,
     rows: [{ start: 0, end: 2 }],
     status: "ready",
   });
@@ -301,8 +301,8 @@ test("measurement shares rendering cache and returns independent metadata", () =
   assert.equal(calls, 2);
 });
 
-test("measurement identifies physical header and row ranges excluding frames", () => {
-  for (const border of ["none", "ascii", "simple", "rounded"]) {
+test("measurement identifies physical header and row ranges excluding table overhead", () => {
+  for (const border of ["none", "ascii", "square", "rounded"]) {
     const table = new Table({
       columns: [{ id: "x", header: "H\nI", width: 2, value: row => row }],
       rows: ["abcd", "e\nf"],
@@ -315,7 +315,7 @@ test("measurement identifies physical header and row ranges excluding frames", (
     assert.deepEqual(measurement, {
       height: framed ? 10 : 7,
       headerHeight: 2,
-      frameHeight: framed ? 4 : 1,
+      tableOverheadHeight: framed ? 4 : 1,
       rows: framed
         ? [
             { start: 4, end: 6 },
@@ -342,21 +342,21 @@ test("measurement covers empty, hidden and narrow layouts", () => {
   assert.deepEqual(table.measure(4), {
     height: 6,
     headerHeight: 1,
-    frameHeight: 5,
+    tableOverheadHeight: 5,
     rows: [],
     status: "ready",
   });
   assert.deepEqual(table.measure(1), {
     height: 1,
     headerHeight: 0,
-    frameHeight: 1,
+    tableOverheadHeight: 1,
     rows: [],
     status: "too-narrow",
   });
   assert.deepEqual(table.measure(0), {
     height: 0,
     headerHeight: 0,
-    frameHeight: 0,
+    tableOverheadHeight: 0,
     rows: [],
     status: "hidden",
   });
@@ -372,7 +372,7 @@ test("measurement covers empty, hidden and narrow layouts", () => {
   assert.deepEqual(empty.measure(4), {
     height: 0,
     headerHeight: 0,
-    frameHeight: 0,
+    tableOverheadHeight: 0,
     rows: [],
     status: "ready",
   });
@@ -452,7 +452,7 @@ test("selection gutter marks only the first wrapped line and styles selected fil
   assert.deepEqual(table.measure(8), {
     height: 8,
     headerHeight: 1,
-    frameHeight: 4,
+    tableOverheadHeight: 4,
     rows: [
       { start: 3, end: 5 },
       { start: 6, end: 7 },
@@ -476,7 +476,7 @@ test("selection gutter marks only the first wrapped line and styles selected fil
   assert.deepEqual(table.measure(8), {
     height: 6,
     headerHeight: 0,
-    frameHeight: 3,
+    tableOverheadHeight: 3,
     rows: [
       { start: 1, end: 3 },
       { start: 4, end: 5 },

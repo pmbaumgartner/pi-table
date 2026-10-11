@@ -338,7 +338,7 @@ test("empty messages follow headers and use allocated table width", () => {
   assert.deepEqual(new Table(options).render(0), []);
 });
 
-test("empty messages align with padded cells and decorate the full spanning segment", () => {
+test("empty messages align with padded cells and style the full spanning segment", () => {
   const seen = [];
   const options = {
     columns: [auto("a", { header: "H", width: 2 })],
@@ -377,7 +377,7 @@ test("empty messages align with padded cells and decorate the full spanning segm
   ]);
 });
 
-test("empty-message allocation includes its indent without expanding to the host width", () => {
+test("empty-message allocation includes its indent without expanding to the component width", () => {
   const options = { columns: [auto("a", { header: "H" })], rows: [], emptyText: "abcdef" };
   assert.deepEqual(new Table(options).render(80), [" H     ", " abcdef"]);
   assert.deepEqual(new Table({ ...options, border: "ascii", showHeader: false }).render(9), [
@@ -456,7 +456,7 @@ test("border presets frame centered padded columns and separate logical rows", (
     ],
     showRowSeparators: true,
   };
-  const simple = [
+  const square = [
     "┌─────┬────┐",
     "│  A  │ B  │",
     "├─────┼────┤",
@@ -466,14 +466,14 @@ test("border presets frame centered padded columns and separate logical rows", (
     "│  q  │ r  │",
     "└─────┴────┘",
   ];
-  assert.deepEqual(new Table({ ...options, border: "simple" }).render(12), simple);
+  assert.deepEqual(new Table({ ...options, border: "square" }).render(12), square);
   assert.deepEqual(
     new Table({ ...options, border: "rounded" }).render(12),
-    simple.map(s => s.replace("┌", "╭").replace("┐", "╮").replace("└", "╰").replace("┘", "╯")),
+    square.map(s => s.replace("┌", "╭").replace("┐", "╮").replace("└", "╰").replace("┘", "╯")),
   );
   assert.deepEqual(
     new Table({ ...options, border: "ascii" }).render(12),
-    simple.map(s =>
+    square.map(s =>
       s
         .replace(/[┌┬┐├┼┤└┴┘]/g, "+")
         .replace(/─/g, "-")
@@ -496,7 +496,7 @@ test("bordered empty bodies span columns with appropriate joins and suppressed s
       { id: "b", header: "B", width: 2, value: r => r },
     ],
     rows: [],
-    border: "simple",
+    border: "square",
     padding: 0,
     emptyText: "abcdef\nx",
   };
@@ -538,7 +538,7 @@ test("center alignment puts the odd spare space on the right", () => {
   assert.deepEqual(table.render(4), [" x  "]);
 });
 
-test("border overhead is required and all narrow decorated states remain bounded", () => {
+test("border overhead is required and all narrow styled states remain bounded", () => {
   let calls = 0;
   const columns = [
     {
@@ -560,7 +560,7 @@ test("border overhead is required and all narrow decorated states remain bounded
     new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(25)[0],
     "+--+--+",
   );
-  for (const border of ["none", "simple", "rounded", "ascii"]) {
+  for (const border of ["none", "square", "rounded", "ascii"]) {
     for (const showHeader of [true, false])
       for (const padding of [0, 1, 2]) {
         for (const rows of [[], ["界🙂\nx", "y"]])
@@ -609,7 +609,7 @@ function sgrCells(line) {
   return { cells, fg, bg, bold };
 }
 
-test("empty-message decorators receive normalized physical lines and close spanning styles", () => {
+test("empty-message styling callbacks receive normalized physical lines and close spanning styles", () => {
   const options = {
     columns: [auto("a", { width: 5 })],
     rows: [],
@@ -673,7 +673,7 @@ test("empty-message decorators receive normalized physical lines and close spann
   assert.ok(bare.every(l => sgrCells(l + "!").cells.at(-1).fg === null));
 });
 
-test("theme contexts cover padded multiline fillers and decorate cells, headers and borders", () => {
+test("styling contexts cover padded multiline fillers and style cells, headers and borders", () => {
   const rows = [
     { a: "\x1b[35mx\x1b[0m\ny", b: "z\x00" },
     { a: "q", b: "r" },
@@ -746,7 +746,7 @@ test("theme contexts cover padded multiline fillers and decorate cells, headers 
   }
 });
 
-test("current theme callbacks rebuild on invalidation; empty text and clipped lines stay neutral", () => {
+test("current styling callbacks rebuild on invalidation; empty text and clipped lines stay neutral", () => {
   let color = 31;
   const options = {
     columns: [auto("a", { width: 1 }), auto("b", { width: 1 })],
@@ -810,7 +810,7 @@ test("responsive Unicode layout is deterministic after resize and invalidation",
   assert.equal(rows[1].name, "\x1b]52;c;xxx\x07long-token\nend");
 });
 
-test("real Box preserves its background through decorators and overflow clipping", () => {
+test("real Box preserves its background through styling callbacks and overflow clipping", () => {
   const columns = [auto("a", { header: "A", width: 1 }), auto("b", { header: "B", width: 1 })];
   const theme = {
     header: t => `\x1b[1m${t}\x1b[22m`,

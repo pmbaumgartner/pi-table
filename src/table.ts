@@ -5,13 +5,13 @@ import type {
   TableColumn,
   TableMeasurement,
   TableOptions,
-  TableSelection,
+  TableSelectionPresentation,
   TableTheme,
 } from "./types.js";
 
 /**
- * Content-sized table component with optional structural styling.
- * The host owns redraw scheduling. Methods retain their binding in host wrappers.
+ * Content-sized table component with optional styling callbacks.
+ * The extension owns redraw scheduling. Methods retain their binding in extension wrappers.
  */
 export class Table<Row> implements Component {
   private options: TableOptions<Row>;
@@ -56,7 +56,7 @@ export class Table<Row> implements Component {
     this.invalidate();
   }
 
-  setSelection(selection: TableSelection | undefined): void {
+  setSelection(selection: TableSelectionPresentation | undefined): void {
     const { selection: previous, ...options } = this.options;
     const next = {
       ...options,

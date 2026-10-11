@@ -5,7 +5,7 @@ import { stripTerminalSequences, visibleWidth, truncateToWidth } from "@earendil
 const {
   default: extension,
   todoResultView,
-  todoColumns,
+  todoColumnLayout,
 } = await createJiti(import.meta.url).import("../examples/tool-result.ts");
 const theme = { fg: (_token, text) => text };
 const todos = Array.from({ length: 8 }, (_, i) => ({
@@ -16,8 +16,8 @@ const todos = Array.from({ length: 8 }, (_, i) => ({
 const details = { action: "list", todos };
 const plain = (view, width = 80) => view.render(width).map(stripTerminalSequences).join("\n");
 
-test("todo tiers describe omitted fields and restore full values on growth", () => {
-  const full = todoColumns(60);
+test("todo column layouts describe omitted fields and restore full values on growth", () => {
+  const full = todoColumnLayout(60);
   const view = todoResultView(
     {
       action: "list",
@@ -37,30 +37,30 @@ test("todo tiers describe omitted fields and restore full values on growth", () 
   for (const [width, hidden] of [
     [41, []],
     [40, []],
-    [39, ["State"]],
-    [29, ["State"]],
-    [28, ["State"]],
-    [27, ["ID", "State"]],
-    [28, ["State"]],
-    [29, ["State"]],
-    [39, ["State"]],
+    [39, ["Completion"]],
+    [29, ["Completion"]],
+    [28, ["Completion"]],
+    [27, ["ID", "Completion"]],
+    [28, ["Completion"]],
+    [29, ["Completion"]],
+    [39, ["Completion"]],
     [40, []],
     [41, []],
   ]) {
-    const tier = todoColumns(width);
-    assert.deepEqual(tier.hiddenLabels, hidden);
+    const layout = todoColumnLayout(width);
+    assert.deepEqual(layout.hiddenLabels, hidden);
     assert.deepEqual(
-      full.columns.filter(column => !tier.columns.includes(column)).map(column => column.header),
+      full.columns.filter(column => !layout.columns.includes(column)).map(column => column.header),
       hidden,
     );
-    assert.equal(todoColumns(width >= 40 ? 100 : width >= 28 ? 30 : 12), tier);
+    assert.equal(todoColumnLayout(width >= 40 ? 100 : width >= 28 ? 30 : 12), layout);
     const lines = view.render(width).map(stripTerminalSequences);
     assert.equal(/42/.test(lines[2]), !hidden.includes("ID"));
-    assert.equal(/Done/.test(lines[2]), !hidden.includes("State"));
+    assert.equal(/Done/.test(lines[2]), !hidden.includes("Completion"));
     assert.match(lines[2], /Review staging/);
     assert.match(lines[3], /Review production/);
     assert.match(lines[4], /Publish release/);
-    assert.equal(lines.length, hidden.length ? 9 : 8, "only disclosure adds a line");
+    assert.equal(lines.length, hidden.length ? 9 : 8, "only the hidden-column notice adds a line");
     assert.deepEqual(
       lines.filter(line => line.startsWith("Hidden:")),
       hidden.length
@@ -72,7 +72,7 @@ test("todo tiers describe omitted fields and restore full values on growth", () 
         : [],
     );
   }
-  assert.equal(todoColumns(80), full);
+  assert.equal(todoColumnLayout(80), full);
 });
 
 test("collapsed counts and bounded responsive expanded preview retain domain data", () => {
@@ -86,8 +86,8 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
     const lines = view.render(width);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
     assert.ok(
-      lines.length <= (todoColumns(width).hiddenLabels.length ? 11 : 10),
-      "bounded preview plus disclosure",
+      lines.length <= (todoColumnLayout(width).hiddenLabels.length ? 11 : 10),
+      "bounded preview plus hidden-column notice",
     );
     if (width >= 40) {
       const output = plain(view, width);
@@ -95,11 +95,11 @@ test("collapsed counts and bounded responsive expanded preview retain domain dat
       assert.match(output, /\/table-todo-detail/);
       assert.match(output, /Unique4/);
       assert.doesNotMatch(output, /Unique5/);
-      assert.match(output, /State/);
+      assert.match(output, /Co\.\.\./);
     }
     if (width === 39) {
-      assert.doesNotMatch(stripTerminalSequences(lines[1]), /State/);
-      assert.match(plain(view, width), /Hidden: State · widen to show/);
+      assert.doesNotMatch(stripTerminalSequences(lines[1]), /Co\.\.\./);
+      assert.match(plain(view, width), /Hidden: Completion · widen to show/);
     }
     if (width === 2) assert.equal(lines[1], "..", "core minimum-width fallback remains");
   }
@@ -123,7 +123,7 @@ test("expanded preview reuses layouts and switches columns only at responsive br
     assert.ok(lines.every(line => visibleWidth(line) <= Math.min(100, width)));
     assert.match(lines[1], /Todo/);
     assert.equal(/\bID\b/.test(lines[1]), width >= 28);
-    assert.equal(/State/.test(lines[1]), width >= 40);
+    assert.equal(/Co\.\.\./.test(lines[1]), width >= 40);
     const after = tableThemeCalls;
     assert.deepEqual(view.render(width), lines);
     assert.equal(tableThemeCalls, after, "same-width rendering reuses table styling");
@@ -245,7 +245,7 @@ test("registered renderer and detail command validate optional result errors", a
   }
 });
 
-test("explicit renderer preserves other tools/actions; detail command retrieves all full values by branch result ID", async () => {
+test("explicit renderer preserves other tools/actions; detail command retrieves all full values by tool-call ID within current branch", async () => {
   let resolve, command;
   extension({
     registerToolRenderer: fn => {

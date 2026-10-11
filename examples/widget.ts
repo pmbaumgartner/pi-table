@@ -37,7 +37,7 @@ export default function widgetExample(pi: ExtensionAPI): void {
         panel.addChild(taskTableView(table, () => ctx.ui.theme));
         let tick = 0;
         const timer = setInterval(() => {
-          // setRows invalidates; existing decorators read the active theme.
+          // setRows invalidates; existing styling callbacks read the active Pi host theme.
           table.setRows(liveTasks(++tick));
           tui.requestRender();
         }, 1000);

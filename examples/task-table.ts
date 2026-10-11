@@ -6,7 +6,7 @@ import { Table } from "@local/pi-table";
 
 export type Task = { id: string; name: string; status: string; seconds: number };
 
-/** Read the active theme at render time; host invalidation clears cached ANSI. */
+/** Read the active Pi host theme at render time; extension invalidation clears cached ANSI. */
 export function taskTheme(theme: () => Theme): TableTheme<Task> {
   return {
     header: text => theme().style(text, { bold: true }),
@@ -14,7 +14,7 @@ export function taskTheme(theme: () => Theme): TableTheme<Task> {
     selectionMarker: (text, { focused }) => theme().fg(focused ? "accent" : "muted", text),
     cell: (text, { row, columnId, selected, selectionFocused }) => {
       if (columnId === "name" && selected && selectionFocused) return theme().fg("accent", text);
-      // Domain-specific emphasis belongs to the consumer, not the table.
+      // Domain-specific emphasis belongs to the extension, not the table.
       if (columnId !== "status") return text;
       const active = theme();
       switch (row.status) {
@@ -64,32 +64,32 @@ export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
     overflow: "ellipsis",
   },
 ];
-type TaskColumnTier = {
+type TaskColumnLayout = {
   readonly columns: readonly TableColumn<Task>[];
   readonly hiddenLabels: readonly string[];
 };
-const fullTier: TaskColumnTier = { columns: taskColumnDefinitions, hiddenLabels: [] };
-const primaryTier: TaskColumnTier = {
+const fullLayout: TaskColumnLayout = { columns: taskColumnDefinitions, hiddenLabels: [] };
+const nameStatusLayout: TaskColumnLayout = {
   columns: taskColumnDefinitions.slice(0, 2),
   hiddenLabels: ["Time"],
 };
-const nameTier: TaskColumnTier = {
+const nameOnlyLayout: TaskColumnLayout = {
   columns: taskColumnDefinitions.slice(0, 1),
   hiddenLabels: ["Status", "Time"],
 };
 
-/** Consumer-owned reading width; pass available content width after any insets. */
+/** Extension-owned reading width; pass available component width after any insets. */
 export const taskReadingWidth = 100;
 export function taskViewportWidth(availableWidth: number): number {
   return Math.min(availableWidth, taskReadingWidth);
 }
 
-/** Readable names: 29 cells with all fields, 27 with status (including picker gutter). */
-export function taskColumns(width: number): TaskColumnTier {
-  return width >= 48 ? fullTier : width >= 40 ? primaryTier : nameTier;
+/** Readable names: 29 terminal cells with all fields, 27 with status (including picker gutter). */
+export function taskColumnLayout(width: number): TaskColumnLayout {
+  return width >= 48 ? fullLayout : width >= 40 ? nameStatusLayout : nameOnlyLayout;
 }
 
-/** Shared responsive fixture; the core still enforces every supplied minimum. */
+/** Shared task-table example; the core still enforces every supplied minimum. */
 export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table<Task> {
   return new Table<Task>({
     theme: typeof theme === "function" ? taskTheme(theme) : (theme ?? {}),
@@ -101,11 +101,11 @@ export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table
 
 /** Mount this view, but keep updating rows on the underlying Table. */
 export function taskTableView(table: Table<Task>, theme?: () => Theme): Component {
-  let current: TaskColumnTier | undefined;
+  let current: TaskColumnLayout | undefined;
   return {
     render: availableWidth => {
       const width = taskViewportWidth(availableWidth);
-      const next = taskColumns(width);
+      const next = taskColumnLayout(width);
       // Only a breakpoint crossing changes columns; retain same-width caching.
       if (next !== current) {
         table.setColumns(next.columns);

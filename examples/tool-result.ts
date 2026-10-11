@@ -7,7 +7,7 @@ import { hiddenColumnNotice } from "./hidden-columns.js";
 // No tool execution, result rewriting, or automatic library registration.
 type Todo = { id: number; text: string; done: boolean };
 type Details = { action: string; todos: Todo[]; error?: string };
-export const previewRows = 5;
+export const previewRowLimit = 5;
 
 function detailsOf(value: unknown): Details | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -37,29 +37,29 @@ const columns: readonly TableColumn<Todo>[] = [
   },
   {
     id: "done",
-    header: "State",
+    header: "Completion",
     value: row => (row.done ? "Done" : "Open"),
     width: 5,
     overflow: "ellipsis",
   },
 ];
-type TodoColumnTier = {
+type TodoColumnLayout = {
   readonly columns: readonly TableColumn<Todo>[];
   readonly hiddenLabels: readonly string[];
 };
-const fullTier: TodoColumnTier = { columns, hiddenLabels: [] };
-const compactTier: TodoColumnTier = {
+const fullLayout: TodoColumnLayout = { columns, hiddenLabels: [] };
+const idTextLayout: TodoColumnLayout = {
   columns: columns.slice(0, 2),
-  hiddenLabels: ["State"],
+  hiddenLabels: ["Completion"],
 };
-const narrowTier: TodoColumnTier = {
+const textOnlyLayout: TodoColumnLayout = {
   columns: columns.slice(1, 2),
-  hiddenLabels: ["ID", "State"],
+  hiddenLabels: ["ID", "Completion"],
 };
 
-/** Readable preview text: 25 cells with all fields, 20 with ID; narrower drops both. */
-export function todoColumns(width: number): TodoColumnTier {
-  return width >= 40 ? fullTier : width >= 28 ? compactTier : narrowTier;
+/** Readable preview text: 25 terminal cells with all fields, 20 with ID; narrower drops both. */
+export function todoColumnLayout(width: number): TodoColumnLayout {
+  return width >= 40 ? fullLayout : width >= 28 ? idTextLayout : textOnlyLayout;
 }
 
 /** Pure view: fresh per update, bounded single-line rows, no domain mutations or IO. */
@@ -68,15 +68,15 @@ export function todoResultView(
   expanded: boolean,
   partial: boolean,
   failed: boolean,
-  callId: string,
+  toolCallId: string,
   theme: Theme,
   fallback: string,
 ): Component {
   const rows = d?.todos ?? [];
-  const state = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
-  const summary = `Todos list: ${state} · ${rows.length} todos · ${rows.filter(row => row.done).length} done`;
+  const resultState = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
+  const summary = `Todos list: ${resultState} · ${rows.length} todos · ${rows.filter(row => row.done).length} done`;
   const table = new Table<Todo>({
-    rows: rows.slice(0, previewRows),
+    rows: rows.slice(0, previewRowLimit),
     columns,
     expand: true,
     emptyText: "No todos",
@@ -85,7 +85,7 @@ export function todoResultView(
       cell: text => theme.fg("toolOutput", text),
     },
   });
-  let currentTier = fullTier;
+  let currentLayout = fullLayout;
   return {
     invalidate: () => table.invalidate(),
     render: available => {
@@ -95,8 +95,8 @@ export function todoResultView(
       const lines = [
         line(
           theme.fg(
-            state === "Failed" ? "error" : partial ? "warning" : "success",
-            d ? summary : `Todos list: ${state} · counts unavailable`,
+            resultState === "Failed" ? "error" : partial ? "warning" : "success",
+            d ? summary : `Todos list: ${resultState} · counts unavailable`,
           ),
         ),
       ];
@@ -104,18 +104,18 @@ export function todoResultView(
       if (failed || d?.error || !d)
         lines.push(line(d?.error ?? (fallback || "No structured result yet")));
       if (d) {
-        const tier = todoColumns(width);
+        const columnLayout = todoColumnLayout(width);
         // Only breakpoint crossings change columns; retain the Table layout cache.
-        if (tier !== currentTier) {
-          table.setColumns(tier.columns);
-          currentTier = tier;
+        if (columnLayout !== currentLayout) {
+          table.setColumns(columnLayout.columns);
+          currentLayout = columnLayout;
         }
         lines.push(...table.render(width));
-        const notice = hiddenColumnNotice(tier.hiddenLabels);
+        const notice = hiddenColumnNotice(columnLayout.hiddenLabels);
         if (notice) lines.push(line(theme.fg("muted", notice)));
         lines.push(
           line(
-            `${Math.max(0, rows.length - previewRows)} rows omitted; values shortened; preview only`,
+            `${Math.max(0, rows.length - previewRowLimit)} rows omitted; values shortened; preview only`,
           ),
         );
       }
@@ -126,7 +126,7 @@ export function todoResultView(
             : "Full rows/values: /table-todo-detail",
         ),
       );
-      if (!partial) lines.push(line(`Result ID: ${callId}`));
+      if (!partial) lines.push(line(`Tool-call ID: ${toolCallId}`));
       return lines;
     },
   };
@@ -174,7 +174,7 @@ export default function (pi: ExtensionAPI) {
     return renderers;
   });
   pi.registerCommand("table-todo-detail", {
-    description: "Inspect full todo list result JSON (optional result ID; edits discarded)",
+    description: "Inspect full todo list result JSON (optional tool-call ID; edits discarded)",
     handler: async (args, ctx) => {
       // Resolve on demand from the current branch, not mutable renderer state.
       const results = ctx.sessionManager.getBranch().flatMap(entry => {

@@ -1,7 +1,7 @@
 import type { RowSelectionChange, RowSelectionOptions, SelectedRow } from "./types.js";
 
-/** Initially unselected synchronous controller; hosts own eligibility and actions. */
-export class RowSelection<Row> {
+/** Initially unselected synchronous controller; extensions own eligibility and actions. */
+export class RowSelectionController<Row> {
   private rows: SelectedRow<Row>[];
   private selected: SelectedRow<Row> | null = null;
   private readonly getRowId: (row: Row) => string;

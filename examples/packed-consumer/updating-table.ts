@@ -35,7 +35,7 @@ export default function updatingTable(pi: ExtensionAPI): void {
       }
       step += 1;
       if (table && requestRender) {
-        // Update the same already-mounted component, then ask its host to redraw.
+        // Update the same already-mounted component, then ask the Pi host to redraw.
         table.setRows([{ step, status: "Updated" }]);
         requestRender();
         return;

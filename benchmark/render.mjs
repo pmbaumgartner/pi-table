@@ -77,18 +77,18 @@ for (const count of [20, 200, 2000]) {
     results.push({
       rows: count,
       width,
-      initial: measure(() => () => table(rows).render(width)),
-      cached: measure(() => {
+      constructAndRender: measure(() => () => table(rows).render(width)),
+      cachedRender: measure(() => {
         const t = table(rows);
         t.render(width);
         return () => t.render(width);
       }, cachedBatch),
-      resize: measure(() => {
+      resizeAndRender: measure(() => {
         const t = table(rows);
         t.render(width);
         return () => t.render(width + 1);
       }),
-      update: measure(() => {
+      setRowsAndRender: measure(() => {
         const t = table(rows);
         t.render(width);
         return () => {

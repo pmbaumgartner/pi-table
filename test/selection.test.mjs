@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RowSelection } from "../dist/index.js";
+import { RowSelectionController } from "../dist/index.js";
 
 const rows = Object.freeze([
   Object.freeze({ id: "a" }),
@@ -9,7 +9,7 @@ const rows = Object.freeze([
 ]);
 function setup(input = rows) {
   const events = [];
-  const selection = new RowSelection({
+  const selection = new RowSelectionController({
     rows: input,
     getRowId: row => row.id,
     onSelectionChange: event => events.push(event),
@@ -92,7 +92,7 @@ test("invalid IDs, duplicate IDs and throwing accessors fail atomically", () => 
     return row.id;
   };
   const events = [];
-  const s = new RowSelection({ rows, getRowId, onSelectionChange: e => events.push(e) });
+  const s = new RowSelectionController({ rows, getRowId, onSelectionChange: e => events.push(e) });
   s.select("b");
   for (const invalid of [
     [{ id: "ok" }, { id: "" }],
@@ -101,7 +101,7 @@ test("invalid IDs, duplicate IDs and throwing accessors fail atomically", () => 
     [{ id: "a" }, { id: "a" }],
     [{ id: "ok" }, { fail: true }],
   ]) {
-    assert.throws(() => new RowSelection({ rows: invalid, getRowId }));
+    assert.throws(() => new RowSelectionController({ rows: invalid, getRowId }));
     assert.throws(() => s.setRows(invalid));
     assert.deepEqual(s.getSelected(), { id: "b", row: rows[1], rowIndex: 1 });
     assert.equal(events.length, 1);
@@ -141,7 +141,7 @@ test("callbacks observe committed state and exceptions do not roll back", () => 
   const error = new Error("callback failed");
   let s;
   const observed = [];
-  s = new RowSelection({
+  s = new RowSelectionController({
     rows,
     getRowId: row => row.id,
     onSelectionChange: event => {
@@ -180,7 +180,7 @@ test("callbacks observe committed state and exceptions do not roll back", () => 
 
 test("NaN domain rows remain unchanged across repeated selection, navigation and rows updates", () => {
   const events = [];
-  const s = new RowSelection({
+  const s = new RowSelectionController({
     rows: [NaN],
     getRowId: () => "nan",
     onSelectionChange: event => events.push(event),

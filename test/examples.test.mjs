@@ -23,7 +23,7 @@ const {
   createTaskPicker,
   screenTasks,
 } = await jiti.import("../examples/custom-screen.ts");
-const { taskTheme, createTaskTable, taskTableView, taskColumns } = await jiti.import(
+const { taskTheme, createTaskTable, taskTableView, taskColumnLayout } = await jiti.import(
   "../examples/task-table.ts",
 );
 const { fitTablePages } = await jiti.import("../examples/height-paging.ts");
@@ -55,8 +55,8 @@ function checkResponsive(component, primary) {
   }
 }
 
-test("task tiers describe omitted fields and restore stable columns on growth", () => {
-  const full = taskColumns(80);
+test("task column layouts describe omitted fields and restore stable columns on growth", () => {
+  const full = taskColumnLayout(80);
   const view = taskTableView(createTaskTable());
   for (const [width, hidden] of [
     [100, []],
@@ -74,16 +74,16 @@ test("task tiers describe omitted fields and restore stable columns on growth", 
     [48, []],
     [49, []],
   ]) {
-    const tier = taskColumns(width);
-    assert.deepEqual(tier.hiddenLabels, hidden);
+    const layout = taskColumnLayout(width);
+    assert.deepEqual(layout.hiddenLabels, hidden);
     assert.deepEqual(
-      full.columns.filter(column => !tier.columns.includes(column)).map(column => column.header),
+      full.columns.filter(column => !layout.columns.includes(column)).map(column => column.header),
       hidden,
     );
     assert.equal(
-      taskColumns(width >= 48 ? 120 : width >= 40 ? 44 : 30),
-      tier,
-      "same tier retains its identity",
+      taskColumnLayout(width >= 48 ? 120 : width >= 40 ? 44 : 30),
+      layout,
+      "same column layout retains its identity",
     );
     const output = view.render(width).map(stripTerminalSequences).join("\n");
     assert.equal(/Running/.test(output), !hidden.includes("Status"));
@@ -103,7 +103,7 @@ test("task tiers describe omitted fields and restore stable columns on growth", 
         : [],
     );
   }
-  assert.equal(taskColumns(100), full, "growth restores the original tier");
+  assert.equal(taskColumnLayout(100), full, "growth restores the original column layout");
 });
 
 test("task boundary layouts retain readable ordinary and multiline names with or without gutter", () => {
@@ -129,7 +129,7 @@ test("task boundary layouts retain readable ordinary and multiline names with or
     if (gutter) table.setSelection({ rowIndex: 1, focused: true });
     for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
       for (const row of rows) cells.set(row.id, []);
-      table.setColumns(taskColumns(width).columns);
+      table.setColumns(taskColumnLayout(width).columns);
       const lines = table.render(width);
       const measurement = table.measure(width);
       assert.equal(measurement.height, lines.length);
@@ -393,7 +393,7 @@ test("live widget batches redraws and stops on replacement, clear, disposal and 
   assert.equal(renders, 2);
 });
 
-test("packed widget uses replaced host themes on invalidation and row updates without remounting", async () => {
+test("packed widget uses replaced Pi host themes on invalidation and row updates without remounting", async () => {
   const show = registration(packedExample).commands.get("packed-table");
   const makeTheme = (accent, muted) => ({
     fg: (role, value) => `\x1b[${{ accent, muted }[role]}m${value}\x1b[39m`,
@@ -422,7 +422,7 @@ test("packed widget uses replaced host themes on invalidation and row updates wi
 
   ui.theme = makeTheme(32, 34); // Replace the object, not its methods.
   component.invalidate();
-  tui.requestRender(); // Theme redraws belong to the host.
+  tui.requestRender(); // Theme redraws belong to the Pi host.
   assertStyles(32, 34, 1);
   assert.equal(redraws, 1);
 
@@ -434,7 +434,7 @@ test("packed widget uses replaced host themes on invalidation and row updates wi
   assert.equal(redraws, 2);
 });
 
-test("height paging fits complete multiline rows and frame, isolating oversized rows", () => {
+test("height paging fits complete multiline rows and table overhead, isolating oversized rows", () => {
   const rows = ["a\nb", "c", "too\ntall\nfor\nthis\npage", "d"];
   const table = new Table({
     columns: [{ id: "name", header: "H\nH", width: 4, value: row => row }],
@@ -498,9 +498,9 @@ test("picker fits complete responsive pages without transient display rows or se
   });
   const assertPage = (width, pageRows, page, total, selected = pageRows[0]) => {
     const lines = picker.render(width);
-    assert.ok(lines.length <= 12, "picker fits host height including chrome");
+    assert.ok(lines.length <= 12, "picker fits Pi host height including screen overhead");
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    const noticeLines = taskColumns(width).hiddenLabels.length ? 1 : 0;
+    const noticeLines = taskColumnLayout(width).hiddenLabels.length ? 1 : 0;
     const body = lines
       .slice(2, -2 - noticeLines)
       .map(stripTerminalSequences)
@@ -519,9 +519,9 @@ test("picker fits complete responsive pages without transient display rows or se
         new RegExp(`page ${page}/${total}\\b`),
       );
   };
-  // Eight body lines at full width; disclosure reserves one at reduced tiers.
-  // At 49/48 all fields leave 30/29 name cells, so these rows switch height.
-  // At 40 status leaves 27 cells; at 39 name-only leaves 35 (16 at 20).
+  // Eight body lines at full width; the hidden-column notice reserves one at reduced column layouts.
+  // At 49/48 all fields leave 30/29 terminal cells for names, so these rows switch height.
+  // At 40 status leaves 27 terminal cells; at 39 name-only leaves 35 (16 at 20).
   // Expected boundaries are independent of fitTablePages.
   for (const [width, count] of [
     [80, 7],
@@ -563,7 +563,7 @@ test("picker fits complete responsive pages without transient display rows or se
   assert.deepEqual(results, [rows[7]], "resize preserves the chosen row object");
 });
 
-test("picker changes display columns only when its inset-adjusted tier changes", t => {
+test("picker changes display columns only when its inset-adjusted column layout changes", t => {
   initTheme("dark", false);
   const table = createTaskTable();
   const installed = [];
@@ -581,25 +581,28 @@ test("picker changes display columns only when its inset-adjusted tier changes",
     () => true,
     table,
   );
-  assert.deepEqual(installed, [taskColumns(80).columns]);
+  assert.deepEqual(installed, [taskColumnLayout(80).columns]);
   picker.prepareViewport(104, 16);
   picker.updateRows(screenTasks());
-  assert.equal(installed.length, 1, "same-tier refits do not reinstall columns");
-  let previous = taskColumns(80);
+  assert.equal(installed.length, 1, "same-layout refits do not reinstall columns");
+  let previous = taskColumnLayout(80);
   for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
     const before = installed.length;
     picker.prepareViewport(width + 4, 14);
-    const tier = taskColumns(width);
-    assert.equal(installed.at(-1), tier.columns);
-    assert.equal(installed.length, before + (tier === previous ? 0 : 1));
-    previous = tier;
+    const layout = taskColumnLayout(width);
+    assert.equal(installed.at(-1), layout.columns);
+    assert.equal(installed.length, before + (layout === previous ? 0 : 1));
+    previous = layout;
     const output = picker.render().map(stripTerminalSequences).join("\n");
     const header = picker.render().map(stripTerminalSequences)[2];
-    assert.equal(/\bStatus\b/.test(header), !tier.hiddenLabels.includes("Status"));
-    assert.equal(/\bTime\b/.test(header), !tier.hiddenLabels.includes("Time"));
-    assert.equal(output.includes("Hidden:"), tier.hiddenLabels.length > 0);
-    if (tier.hiddenLabels.length)
-      assert.match(output, new RegExp(`Hidden: ${tier.hiddenLabels.join(" · ")} · widen to show`));
+    assert.equal(/\bStatus\b/.test(header), !layout.hiddenLabels.includes("Status"));
+    assert.equal(/\bTime\b/.test(header), !layout.hiddenLabels.includes("Time"));
+    assert.equal(output.includes("Hidden:"), layout.hiddenLabels.length > 0);
+    if (layout.hiddenLabels.length)
+      assert.match(
+        output,
+        new RegExp(`Hidden: ${layout.hiddenLabels.join(" · ")} · widen to show`),
+      );
   }
 });
 
@@ -863,7 +866,7 @@ test("picker refreshes unselected rows and recovers from narrow or unknown geome
   assert.deepEqual(results, [rows[0]], "recovery preserves the original target");
 });
 
-test("picker budgets disclosure and prioritizes configured close controls at small heights", () => {
+test("picker budgets the hidden-column notice and prioritizes configured close controls at small heights", () => {
   initTheme("dark", false);
   const rows = screenTasks().slice(0, 4);
   const results = [];
@@ -884,7 +887,11 @@ test("picker budgets disclosure and prioritizes configured close controls at sma
   picker.prepareViewport(44, 10);
   assert.match(lines().join("\n"), /Hidden: Time · widen to show/);
   assert.match(lines().join("\n"), /→.*Task 02/);
-  assert.doesNotMatch(lines().join("\n"), /Task 03/, "disclosure costs a real row-budget line");
+  assert.doesNotMatch(
+    lines().join("\n"),
+    /Task 03/,
+    "the hidden-column notice costs a real row-budget line",
+  );
   assert.equal(lines().length, 8);
   for (const height of [8, 7, 6, 4]) {
     picker.prepareViewport(44, height);

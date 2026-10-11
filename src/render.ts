@@ -24,7 +24,7 @@ function ellipsize(text: string, width: number): string {
   return normalizeCellText(truncateToWidth(text, width));
 }
 
-/** Layout literal data first, then decorate physical cell segments. */
+/** Lay out literal data first, then apply styling callbacks to physical cell segments. */
 export function renderTable<Row>(
   options: TableOptions<Row>,
   width: number,
@@ -32,13 +32,13 @@ export function renderTable<Row>(
   const measurement: TableMeasurement = {
     height: 0,
     headerHeight: 0,
-    frameHeight: 0,
+    tableOverheadHeight: 0,
     rows: [],
     status: "ready",
   };
   const result = (lines: string[]) => {
     measurement.height = lines.length;
-    measurement.frameHeight =
+    measurement.tableOverheadHeight =
       lines.length -
       measurement.headerHeight -
       measurement.rows.reduce((sum, row) => sum + row.end - row.start, 0);
@@ -75,8 +75,8 @@ export function renderTable<Row>(
             bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"],
             up: "┴",
           };
-  const decoration = glyphs ? options.columns.length + 1 : 0;
-  const required = requiredWidth(options.columns, padding, decoration + gutterWidth);
+  const borderOverhead = glyphs ? options.columns.length + 1 : 0;
+  const required = requiredWidth(options.columns, padding, borderOverhead + gutterWidth);
   if (required > BigInt(width)) {
     measurement.status = "too-narrow";
     return result([ellipsize(`Needs width ${required}`, width)]);
@@ -99,7 +99,7 @@ export function renderTable<Row>(
   const paddingOverhead = Number(
     requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0),
   );
-  const contentBudget = width - gutterWidth - paddingOverhead - decoration;
+  const contentBudget = width - gutterWidth - paddingOverhead - borderOverhead;
   const message =
     options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
   const messageLines = message === "" ? [] : message.split("\n");
@@ -143,7 +143,7 @@ export function renderTable<Row>(
   if (glyphs) rule("top", !header && rows.length === 0);
   const appendRow = (
     row: readonly string[][],
-    decorate: (segment: string, columnId: string) => string | undefined,
+    styleCell: (segment: string, columnId: string) => string | undefined,
   ): void => {
     const cells = row.map((lines, i) =>
       lines.flatMap(line =>
@@ -167,7 +167,7 @@ export function renderTable<Row>(
               const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
               const segment = edge + aligned + edge;
               const columnId = options.columns[columnIndex]!.id;
-              const styled = decorate(segment, columnId);
+              const styled = styleCell(segment, columnId);
               return styled ?? segment;
             })
             .join(vertical) +
@@ -222,12 +222,12 @@ export function renderTable<Row>(
   }
   if (glyphs) rule("bottom", message !== "" || (!header && rows.length === 0));
   // Grapheme boundaries can change when cells meet padding or neighboring cells.
-  // Measuring fragments alone is therefore not enough to guarantee the host bound.
+  // Measuring fragments alone is therefore not enough to guarantee the component width bound.
   return result(
     output.map((content, index) => {
       const line = (gutterWidth ? (markers.get(index) ?? "  ") : "") + content;
       if (visibleWidth(line) <= width) return line;
-      // Clipping can discard decorators' closing codes. Keep this exceptional
+      // Clipping can discard styling callbacks' closing codes. Keep this exceptional
       // line literal rather than leaking attributes or resetting a parent background.
       return sliceByColumn(normalizeCellText(line), 0, width, true);
     }),

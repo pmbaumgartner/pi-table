@@ -11,10 +11,15 @@ import {
   type KeybindingsManager,
   type TUI,
 } from "@earendil-works/pi-tui";
-import { RowSelection, sortRows, type RowSortOptions, type SelectedRow } from "@local/pi-table";
+import {
+  RowSelectionController,
+  sortRows,
+  type RowSortOptions,
+  type SelectedRow,
+} from "@local/pi-table";
 import {
   createTaskTable,
-  taskColumns,
+  taskColumnLayout,
   taskColumnDefinitions,
   taskReadingWidth,
   taskViewportWidth,
@@ -26,7 +31,8 @@ import { hiddenColumnNotice } from "./hidden-columns.js";
 const screenMargin = { top: 1, bottom: 1, left: 2, right: 2 };
 const screenWidth = (columns: number) => taskViewportWidth(Math.max(1, columns - 4));
 const screenHeight = (rows: number) => Math.max(1, rows - 2);
-const screenChromeHeight = 4;
+// Two Pi host boundary lines, a caption and a controls line; excludes the hidden-column notice.
+const screenOverheadHeight = 4;
 
 export function screenTasks(): Task[] {
   return Array.from({ length: 24 }, (_, index) => ({
@@ -37,25 +43,28 @@ export function screenTasks(): Task[] {
   }));
 }
 
-/** Example-local seam: replacement/filtering is host-owned, never a render effect. */
+/** Example-local seam: replacement/filtering is extension-owned, never a render effect. */
 export function createTaskPicker(
   tui: Pick<TUI, "terminal" | "requestRender">,
   theme: () => Theme,
   keybindings: KeybindingsManager,
   done: ((task: Task | undefined) => void) | undefined,
   initialRows: readonly Task[] = screenTasks(),
-  available: (task: Task) => boolean = () => true,
+  canChooseTask: (task: Task) => boolean = () => true,
   table = createTaskTable(theme),
 ) {
   // Both tables share sizing and live theme configuration; only present writes the display.
   const probe = createTaskTable(theme);
   probe.setSelection({ rowIndex: null, focused: true }); // Reserve the same gutter as the displayed slice.
-  const selection = new RowSelection({ rows: initialRows, getRowId: (row: Task) => row.id });
+  const selection = new RowSelectionController({
+    rows: initialRows,
+    getRowId: (row: Task) => row.id,
+  });
   let rows = initialRows;
   let ordered = initialRows;
   let page = 0;
   let pages: TablePage[] = [];
-  let currentTier: ReturnType<typeof taskColumns> | undefined;
+  let currentLayout: ReturnType<typeof taskColumnLayout> | undefined;
   let closed = false;
   let focused = true;
   let width = screenWidth(tui.terminal.columns);
@@ -84,24 +93,24 @@ export function createTaskPicker(
     ] as const
   ).some(action => keybindings.matches("s", action));
   const boundary = new DynamicBorder(text => theme().fg("border", text));
-  const eligible = (selected: SelectedRow<Task> | null) =>
+  const canConfirmSelection = (selected: SelectedRow<Task> | null) =>
     Boolean(
       done &&
       focused &&
       visible &&
       selected &&
-      available(selected.row) &&
+      canChooseTask(selected.row) &&
       pages[page] &&
       selected.rowIndex >= pages[page]!.start &&
       selected.rowIndex < pages[page]!.end,
     );
 
-  // Keep a body/fallback line and all close chrome before spending a line on disclosure.
-  const disclosure = () =>
-    height >= screenChromeHeight + 2 && currentTier
-      ? hiddenColumnNotice(currentTier.hiddenLabels)
+  // Keep a body/fallback line and screen overhead before spending a line on a hidden-column notice.
+  const hiddenColumnNoticeText = () =>
+    height >= screenOverheadHeight + 2 && currentLayout
+      ? hiddenColumnNotice(currentLayout.hiddenLabels)
       : undefined;
-  const tableBudget = () => height - screenChromeHeight - (disclosure() ? 1 : 0);
+  const tableBudget = () => height - screenOverheadHeight - (hiddenColumnNoticeText() ? 1 : 0);
 
   const present = () => {
     const selected = selection.getSelected();
@@ -123,7 +132,7 @@ export function createTaskPicker(
     );
     let controls = truncateToWidth(closeHint(), width);
     const extras: string[] = [];
-    if (eligible(selected)) extras.push(hint("tui.select.confirm", "choose"));
+    if (canConfirmSelection(selected)) extras.push(hint("tui.select.confirm", "choose"));
     if (focused && ordered.length) {
       if (!selected || selected.rowIndex > 0) extras.push(hint("tui.select.up", "previous row"));
       if (!selected || selected.rowIndex < ordered.length - 1)
@@ -136,7 +145,7 @@ export function createTaskPicker(
     for (const item of extras)
       if (visibleWidth(`${controls}  ${item}`) <= width) controls += `  ${item}`;
     if (!Number.isSafeInteger(height)) {
-      lines = [truncateToWidth(`${closeHint()}  host height unavailable`, width)];
+      lines = [truncateToWidth(`${closeHint()}  Pi host height unavailable`, width)];
       return;
     }
     if (budget < 1) {
@@ -157,17 +166,19 @@ export function createTaskPicker(
       ...boundary.render(width),
       truncateToWidth(caption, width),
       ...body,
-      ...(disclosure() ? [truncateToWidth(theme().fg("muted", disclosure()!), width)] : []),
+      ...(hiddenColumnNoticeText()
+        ? [truncateToWidth(theme().fg("muted", hiddenColumnNoticeText()!), width)]
+        : []),
       controls,
       ...boundary.render(width),
     ];
   };
   const refit = () => {
-    const tier = taskColumns(width);
-    if (tier !== currentTier) {
-      table.setColumns(tier.columns);
-      probe.setColumns(tier.columns);
-      currentTier = tier;
+    const columnLayout = taskColumnLayout(width);
+    if (columnLayout !== currentLayout) {
+      table.setColumns(columnLayout.columns);
+      probe.setColumns(columnLayout.columns);
+      currentLayout = columnLayout;
     }
     pages = fitTablePages(
       probe,
@@ -226,7 +237,7 @@ export function createTaskPicker(
       if (!focused) return;
       if (keybindings.matches(data, "tui.select.confirm")) {
         const selected = selection.getSelected(); // One action-target snapshot.
-        if (eligible(selected)) {
+        if (canConfirmSelection(selected)) {
           closed = true;
           done!(selected!.row);
         }

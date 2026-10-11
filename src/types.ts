@@ -1,11 +1,11 @@
 /**
  * Supports sizing, alignment, wrapping/ellipsis, borders and empty messages.
- * Structural theme callbacks decorate after layout.
+ * Styling callbacks run after layout.
  */
 export type CellValue = string | number | boolean | null | undefined;
 export type Alignment = "left" | "center" | "right";
 export type CellOverflow = "wrap" | "ellipsis";
-export type BorderStyle = "none" | "simple" | "rounded" | "ascii";
+export type BorderStyle = "none" | "square" | "rounded" | "ascii";
 
 export type SortDirection = "ascending" | "descending";
 
@@ -26,11 +26,11 @@ interface ColumnDefinition<Row> {
   overflow?: CellOverflow;
 }
 
-/** Fixed content width or automatic sizing, never both. */
+/** Fixed column content width or automatic sizing, never both. */
 export type TableColumn<Row> = ColumnDefinition<Row> &
   (
     | {
-        /** Positive safe integer content width, excluding padding. */
+        /** Positive safe integer column content width in terminal cells, excluding padding. */
         width: number;
         minWidth?: never;
         maxWidth?: never;
@@ -49,6 +49,7 @@ export type TableColumn<Row> = ColumnDefinition<Row> &
 
 export interface CellContext<Row> {
   row: Row;
+  /** Zero-based table row index in the table's current rows. */
   rowIndex: number;
   columnId: string;
   selected: boolean;
@@ -59,7 +60,7 @@ export interface CellContext<Row> {
 export interface SelectedRow<Row> {
   readonly id: string;
   readonly row: Row;
-  /** Zero-based index in the full current ordered/filtered dataset. */
+  /** Zero-based dataset row index in the full current ordered/filtered dataset. */
   readonly rowIndex: number;
 }
 
@@ -82,23 +83,26 @@ export interface RowSelectionOptions<Row> {
   onSelectionChange?: (event: RowSelectionChange<Row>) => void;
 }
 
-export interface TableSelection {
-  /** Local index in the table's current rows; out-of-range indices select nothing. */
+/** Visual selection for the table's current rows, independent of controller identity. */
+export interface TableSelectionPresentation {
+  /** Zero-based table row index; out-of-range indices select nothing. */
   rowIndex: number | null;
   focused: boolean;
 }
 
 export interface SelectionMarkerContext<Row> {
   row: Row;
+  /** Zero-based table row index in the table's current rows. */
   rowIndex: number;
   focused: boolean;
 }
 
 /**
- * Trusted synchronous, side-effect-free SGR decorators; preserve visible text/width.
- * No cursor actions, OSC or other terminal commands. Called after layout on full
- * aligned/padded segments, including multiline fillers. Empty messages have no row
- * context. Decorators must close their own attributes; no full SGR resets are added.
+ * Trusted synchronous, side-effect-free terminal styling (SGR) callbacks;
+ * preserve visible text/width. No cursor actions, OSC or other terminal commands.
+ * Called after layout on full aligned/padded segments, including multiline fillers.
+ * Empty messages have no row context. Callbacks must close their own attributes;
+ * no full SGR resets are added.
  */
 export interface TableTheme<Row> {
   selectionMarker?: (text: string, context: SelectionMarkerContext<Row>) => string;
@@ -112,7 +116,7 @@ export interface TableTheme<Row> {
 export interface TableOptions<Row> {
   columns: readonly TableColumn<Row>[];
   rows: readonly Row[];
-  /** Default none; simple/rounded Unicode grids or ASCII + - |. */
+  /** Default none; square or rounded Unicode grids, or ASCII + - |. */
   border?: BorderStyle;
   showHeader?: boolean;
   /** Rules between logical data rows, not wrapped lines; default false. */
@@ -124,8 +128,8 @@ export interface TableOptions<Row> {
   /** Zero-row message, default "No rows"; empty normalized text suppresses it. */
   emptyText?: string;
   theme?: TableTheme<Row>;
-  /** Reserves a two-cell gutter, including when no row is selected. */
-  selection?: TableSelection;
+  /** Reserves a two-terminal-cell gutter, including when no row is selected. */
+  selection?: TableSelectionPresentation;
 }
 
 /** Zero-based half-open physical content line range for one logical data row. */
@@ -134,11 +138,12 @@ export interface TableRowRange {
   end: number;
 }
 
-/** Layout at a render width; rules and messages count as frame, not row content. */
+/** Layout at a render width; rules and messages count as table overhead, not row content. */
 export interface TableMeasurement {
   height: number;
   headerHeight: number;
-  frameHeight: number;
+  /** Non-header/non-data-row lines: borders, separators, empty messages or width notices. */
+  tableOverheadHeight: number;
   rows: TableRowRange[];
   status: "ready" | "too-narrow" | "hidden";
 }
