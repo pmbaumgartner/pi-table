@@ -26,7 +26,6 @@ const {
 const { taskTheme, createTaskTable, taskTableView, taskColumnLayout } = await jiti.import(
   "../examples/task-table.ts",
 );
-const { fitTablePages } = await jiti.import("../examples/height-paging.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
 
@@ -131,8 +130,6 @@ test("task boundary layouts retain readable ordinary and multiline names with or
       for (const row of rows) cells.set(row.id, []);
       table.setColumns(taskColumnLayout(width).columns);
       const lines = table.render(width);
-      const measurement = table.measure(width);
-      assert.equal(measurement.height, lines.length);
       for (const row of rows) {
         const segments = cells.get(row.id);
         const primaryWidth = visibleWidth(segments[0]) - 2; // Cell padding, not gutter.
@@ -434,133 +431,54 @@ test("packed widget uses replaced Pi host themes on invalidation and row updates
   assert.equal(redraws, 2);
 });
 
-test("height paging fits complete multiline rows and table overhead, isolating oversized rows", () => {
-  const rows = ["a\nb", "c", "too\ntall\nfor\nthis\npage", "d"];
-  const table = new Table({
-    columns: [{ id: "name", header: "H\nH", width: 4, value: row => row }],
-    rows,
-    border: "rounded",
-    showRowSeparators: true,
-    padding: 0,
-  });
-  const pages = fitTablePages(table, rows, 6, 9);
-  assert.deepEqual(pages, [
-    { start: 0, end: 2, fits: true },
-    { start: 2, end: 3, fits: false },
-    { start: 3, end: 4, fits: true },
-  ]);
-  for (const page of pages.filter(page => page.fits)) {
-    table.setRows(rows.slice(page.start, page.end));
-    assert.ok(table.render(6).length <= 9);
-  }
-});
-
-test("picker fits complete responsive pages without transient display rows or selection", t => {
+test("picker scrolls whole responsive rows with full-dataset widths and an honest position", () => {
   initTheme("dark", false);
-  const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
-  let rows = Array.from("ABCDEFGH", letter => ({
+  const rows = Array.from("ABCDEFGH", letter => ({
     id: letter,
     name: letter.repeat(30),
     status: "ok",
     seconds: 1,
   }));
-  const table = createTaskTable(() => plainTheme);
   const results = [];
   const picker = createTaskPicker(
     { terminal: { columns: 84, rows: 14 }, requestRender() {} },
     () => plainTheme,
-    bindings,
+    new KeybindingsManager(TUI_KEYBINDINGS),
     row => results.push(row),
     rows,
-    () => true,
-    table,
   );
-  let allowedRows,
-    installedRows = rows.slice(0, 7);
-  const setRows = table.setRows.bind(table),
-    setSelection = table.setSelection.bind(table);
-  // Observe every display write, including temporary writes restored before rendering.
-  // Repeated presentation writes are fine; candidate slices and cleared selection are not.
-  t.mock.method(table, "setRows", next => {
-    assert.ok(
-      allowedRows.some(
-        slice => slice.length === next.length && slice.every((row, index) => row === next[index]),
-      ),
-      "only a presented page may reach the display",
-    );
-    installedRows = next;
-    setRows(next);
-  });
-  t.mock.method(table, "setSelection", next => {
-    assert.equal(installedRows[next?.rowIndex]?.id, "A", "fitting preserves the selected identity");
-    assert.equal(next.focused, true);
-    setSelection(next);
-  });
-  const assertPage = (width, pageRows, page, total, selected = pageRows[0]) => {
-    const lines = picker.render(width);
-    assert.ok(lines.length <= 12, "picker fits Pi host height including screen overhead");
-    assert.ok(lines.every(line => visibleWidth(line) <= width));
-    const noticeLines = taskColumnLayout(width).hiddenLabels.length ? 1 : 0;
-    const body = lines
-      .slice(2, -2 - noticeLines)
-      .map(stripTerminalSequences)
-      .join("\n");
-    for (const row of rows) {
+  const output = () => picker.render().map(stripTerminalSequences);
+  const assertRows = (expected, selected) => {
+    const lines = output();
+    assert.ok(lines.length <= 12);
+    const noticeLines = taskColumnLayout(currentWidth).hiddenLabels.length ? 1 : 0;
+    const body = lines.slice(2, -2 - noticeLines).join("\n");
+    for (const row of rows)
       assert.equal(
         body.split(row.id).length - 1,
-        pageRows.includes(row) ? 30 : 0,
-        `all or none of row ${row.id} at width ${width}`,
+        expected.includes(row) ? 30 : 0,
+        `all or none of ${row.id} at width ${currentWidth}`,
       );
-    }
     assert.match(body, new RegExp(`→.*${selected.id}`));
-    if (width >= 39)
-      assert.match(
-        lines.map(stripTerminalSequences).join("\n"),
-        new RegExp(`page ${page}/${total}\\b`),
-      );
+    assert.match(lines.join("\n"), new RegExp(`\\(${rows.indexOf(selected) + 1}/8\\)`));
   };
-  // Eight body lines at full width; the hidden-column notice reserves one at reduced column layouts.
-  // At 49/48 all fields leave 30/29 terminal cells for names, so these rows switch height.
-  // At 40 status leaves 27 terminal cells; at 39 name-only leaves 35 (16 at 20).
-  // Expected boundaries are independent of fitTablePages.
-  for (const [width, count] of [
-    [80, 7],
-    [49, 7],
-    [48, 3],
-    [47, 6],
-    [41, 3],
-    [40, 3],
-    [39, 6],
-    [20, 3],
-    [39, 6],
-    [40, 3],
-    [41, 3],
-    [47, 6],
-    [48, 3],
-    [49, 7],
-    [80, 7],
-  ]) {
-    const first = rows.slice(0, count);
-    allowedRows = [installedRows, first];
+  let currentWidth = 80;
+  assertRows(rows.slice(0, 7), rows[0]);
+  for (let i = 0; i < 7; i++) picker.handleInput("\x1b[B");
+  assertRows(rows.slice(1), rows[7]);
+  for (const width of [48, 40, 39, 20, 80]) {
+    currentWidth = width;
     picker.prepareViewport(width + 4, 14);
-    assertPage(width, first, 1, Math.ceil(rows.length / count));
+    const noticeLines = taskColumnLayout(width).hiddenLabels.length ? 1 : 0;
+    const body = output()
+      .slice(2, -2 - noticeLines)
+      .join("\n");
+    assert.ok(output().every(line => visibleWidth(line) <= width));
+    assert.equal(body.split("H").length - 1, 30, "selected row stays whole through resize");
+    assert.match(body, /→.*H/);
   }
-  rows = rows.map(row => ({ ...row, seconds: 2 }));
-  allowedRows = [installedRows, rows.slice(0, 7)];
-  picker.updateRows(rows);
-  assertPage(80, rows.slice(0, 7), 1, 2);
-  picker.handleInput("s"); // Ascending sort keeps A selected while fitting again.
-  assertPage(80, rows.slice(0, 7), 1, 2);
-  // Navigation changes the target deliberately, unlike fitting.
-  t.mock.restoreAll();
-  picker.handleInput("\x1b[6~");
-  assertPage(80, rows.slice(7), 2, 2);
-  picker.prepareViewport(44, 14);
-  assertPage(40, rows.slice(6), 3, 3, rows[7]);
-  picker.prepareViewport(84, 14);
-  assertPage(80, rows.slice(7), 2, 2);
   picker.handleInput("\r");
-  assert.deepEqual(results, [rows[7]], "resize preserves the chosen row object");
+  assert.deepEqual(results, [rows[7]]);
 });
 
 test("picker changes display columns only when its inset-adjusted column layout changes", t => {
@@ -606,7 +524,7 @@ test("picker changes display columns only when its inset-adjusted column layout 
   }
 });
 
-test("picker preserves identity across pages, sort, resize and completes once", () => {
+test("picker preserves identity across scrolling, sort, resize and completes once", () => {
   initTheme("dark", false);
   const bindings = new KeybindingsManager(TUI_KEYBINDINGS, {
     "tui.select.up": "ctrl+u",
@@ -631,9 +549,9 @@ test("picker preserves identity across pages, sort, resize and completes once", 
   assert.match(plain(), /task order/);
   assert.match(plain(), /→.*Task 02/);
   picker.handleInput("\x04");
-  assert.match(plain(), /→.*Task 07/);
+  assert.match(plain(), /→.*Task 08/);
   picker.handleInput("\x15"); // Cross back by one logical row.
-  assert.match(plain(), /→.*Task 06/);
+  assert.match(plain(), /→.*Task 07/);
   assert.equal(results.length, 0);
   for (const [w, h] of [
     [200, 30],
@@ -653,14 +571,14 @@ test("picker preserves identity across pages, sort, resize and completes once", 
   assert.equal(results.length, 0, "hidden target cannot activate");
   picker.prepareViewport(80, 14);
   picker.focused = false;
-  assert.match(plain(), /•.*Task 06/);
+  assert.match(plain(), /•.*Task 07/);
   picker.handleInput("\x19");
   assert.equal(results.length, 0);
   picker.focused = true;
   picker.handleInput("\x19");
   picker.handleInput("\x19");
   picker.handleInput("\x18");
-  assert.deepEqual(results, [rows[5]]);
+  assert.deepEqual(results, [rows[6]]);
   const final = picker.render(76);
   picker.dispose();
   picker.prepareViewport(20, 2);
@@ -672,15 +590,11 @@ test("picker preserves identity across pages, sort, resize and completes once", 
 test("picker reconciles refresh/removal, sorts full definitions and navigation does not refit", () => {
   initTheme("dark", false);
   const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
-  let readableRows;
+  let navigating = false;
   const rows = screenTasks().map(row => ({
     ...row,
     get name() {
-      if (readableRows)
-        assert.ok(
-          readableRows.has(row.id),
-          "navigation must not evaluate off-page fitting candidates",
-        );
+      assert.equal(navigating, false, "navigation reuses full-dataset layout");
       return row.name;
     },
   }));
@@ -696,20 +610,15 @@ test("picker reconciles refresh/removal, sorts full definitions and navigation d
     table,
   );
   const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
-  // Allow zero, one or many evaluations of the presented page, on any table.
-  // Refitting candidate pages would read rows outside that page.
-  readableRows = new Set(rows.slice(0, 6).map(row => row.id));
+  navigating = true;
   picker.handleInput("\x1b[B");
   assert.match(plain(), /→.*Task 02/);
-  readableRows = new Set(rows.slice(6, 12).map(row => row.id));
   picker.handleInput("\x1b[6~");
-  assert.match(plain(), /→.*Task 07/);
+  assert.match(plain(), /→.*Task 08/);
   assert.match(plain(), /Multiline task detail/);
-  readableRows = new Set(rows.slice(0, 6).map(row => row.id));
   picker.handleInput("\x1b[5~");
-  picker.handleInput("\x1b[B");
   assert.match(plain(), /→.*Task 02/);
-  readableRows = undefined;
+  navigating = false;
   picker.handleInput("s");
   picker.handleInput("s");
   assert.match(plain(), /task descending/);
@@ -729,7 +638,8 @@ test("picker reconciles refresh/removal, sorts full definitions and navigation d
   assert.equal(results.length, 0);
   picker.updateRows([]);
   assert.match(plain(), /No tasks/);
-  assert.doesNotMatch(plain(), /page 1\/0|choose|previous page|next page/);
+  assert.match(plain(), /\(0\/0\)/);
+  assert.doesNotMatch(plain(), /choose/);
   picker.updateRows(rows);
   assert.doesNotMatch(plain(), /→/);
   picker.handleInput("\r");
@@ -840,7 +750,7 @@ test("picker refreshes unselected rows and recovers from narrow or unknown geome
   assert.equal(redraws, 1);
   assert.match(plain(), /Updated second task/);
   assert.match(plain(), /→.*Task 01/);
-  picker.handleInput("\x1b[5~"); // Previous page clamps without changing the target.
+  picker.handleInput("\x1b[5~"); // Scrolling upward clamps without changing the target.
   assert.match(plain(), /→.*Task 01/);
   picker.prepareViewport(9, 14);
   picker.handleInput("\r");

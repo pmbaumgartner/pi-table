@@ -43,7 +43,7 @@ Table; “Pi host” means the surrounding runtime and UI.
   and [live Pi themes](#live-pi-theme-recipe).
 - **Update configuration:** [API reference](#api-reference) and [cache/invalidation](#cache-and-updates).
 - **Add interaction:** [sorting](#row-sorting), [selection](#row-selection-and-caller-owned-actions),
-  and [height measurements](#layout-measurements).
+  and [height-bounded windows](#height-bounded-windows).
 - **Render a tool result:** [opt-in recipe](docs/tool-result.md).
 
 ## Current rendering
@@ -117,26 +117,33 @@ without it messages remain unstyled. For muted Pi text, use
 Suppressed messages do not invoke it. `setTheme` replaces callbacks.
 Value accessors and styling callbacks must be pure and synchronous.
 
-### Layout measurements
+### Height-bounded windows
 
-`measure(width)` shares the exact layout and one-width cache used by `render`.
-It returns an independent metadata object with independently copied row ranges:
+Supply the full ordered dataset in `rows`. Optional `window: { offset, maxHeight,
+keepVisible? }` limits rendering to complete logical rows without changing column
+widths or wrapping: layout is measured from the entire dataset. `offset` is a
+zero-based row index; `maxHeight` is a nonnegative whole-table line budget,
+including headers, borders and separators. `keepVisible` is an optional zero-based
+target row index: the window scrolls minimally to include that entire row. If the
+target cannot fit, the row range is empty rather than showing a partial row.
+All three values must be nonnegative safe integers. Offsets past the dataset clamp
+to its last row (zero when empty); out-of-range targets are ignored. Retain the
+returned `start` as the next `offset` to preserve scroll position between moves.
 
-- `height`: total physical output lines.
-- `headerHeight`: header content lines, excluding rules; zero for a hidden header.
-- `tableOverheadHeight`: all remaining non-row/non-header lines: borders, separators,
-  empty messages or the minimum-width notice.
-- `rows`: one zero-based half-open `{ start, end }` range per logical data row,
-  indexing `render(width)`; ranges exclude separator rules.
-- `status`: `ready`, `too-narrow` (notice instead of rows), or `hidden` (zero width
-  or no columns). A suppressed empty table is `ready` with height zero.
+```ts
+table.setWindow({ offset: 0, maxHeight: 12, keepVisible: selectedIndex });
+const visible = table.getWindow(80);
+const lines = table.render(80);
+// visible.start <= rowIndex && rowIndex < visible.end means the row is visible.
+table.setWindow(undefined); // Restore unbounded rendering.
+```
 
-Thus `height === headerHeight + tableOverheadHeight + sum(end - start)`.
-Measurement invokes the same pure value accessors and styling callbacks as rendering, not a
-separate estimate; external content/theme changes require the same invalidation.
-A different row slice can change automatic column widths and wrapping. Measure
-that candidate slice rather than summing ranges from a different dataset.
-The API does not allocate space in the Pi host or implement paging/scrolling.
+`getWindow(width): TableWindowInfo` returns `{ start, end, total, status }`.
+`start` and `end` are half-open indices into the supplied dataset, `total` is its
+row count, and the range is empty when no complete row fits. `status` is `ready`,
+`too-narrow` (minimum column widths cannot fit), or `hidden` (zero width or no
+columns). The table does not allocate space in the Pi host: the extension supplies
+the height budget, handles input and requests redraws.
 
 ### Live Pi-theme recipe
 
@@ -190,12 +197,12 @@ status styling.
 
 ### Cache and updates
 
-The table caches only the most recent successful render/measurement width and layout,
-returning independent output/metadata copies. Changing width rebuilds output.
-`setOptions`, `setRows`, `setColumns`, `setSelection`, and `setTheme` always invalidate, even when
-passed the same object references. `setOptions` validates before assigning and
-invalidates once on success; a failed `setOptions` or `setColumns` leaves state
-and cached output/measurement unchanged. The options object and selection presentation are shallow-copied;
+The table caches the most recent width's layout across the full dataset,
+returning independent output and window-info objects. Changing width rebuilds
+layout. Window and selection changes reuse layout (adding or removing the
+selection gutter changes sizing); row/column changes and `invalidate()` reset it. `setTheme` refreshes styling. `setOptions` validates before
+assigning; a failed `setOptions` or `setColumns` leaves state and cached layout
+unchanged. The options, window and selection presentation are shallow-copied;
 caller-owned rows, columns and themes are retained by reference, never mutated.
 External mutations to rows, columns, value-accessor dependencies, or the Pi host theme require
 a setter or `invalidate()` before rendering again. The extension must also request redraw
@@ -206,21 +213,23 @@ resources and needs no disposal hook.
 
 `new Table<Row>(options: TableOptions<Row>)` requires `columns` and `rows`.
 Optional settings are `border`, `showHeader`, `showRowSeparators`, `padding`,
-`expand`, `emptyText`, `selection` and `theme`; see [rendering](#current-rendering)
+`expand`, `emptyText`, `window`, `selection` and `theme`; see [rendering](#current-rendering)
 and [selection](#row-selection-and-caller-owned-actions) for defaults and constraints.
-`render(width: number): string[]`, `measure(width: number): TableMeasurement`
+`render(width: number): string[]`, `getWindow(width: number): TableWindowInfo`
 and `invalidate(): void` retain their binding
 when passed to a component wrapper. `setRows(readonly Row[])`,
 `setColumns(readonly TableColumn<Row>[])` and `setTheme(TableTheme<Row>)` return
 `void`. `setOptions(options: TableOptions<Row>): void` replaces the entire
 configuration, not a partial patch: `columns` and `rows` are required, omitted
 optional settings reset to their defaults, and omitting `theme` removes styling.
-Use the convenience setters to change only rows, columns, theme or selection. There is no
+Use the convenience setters to change only rows, columns, theme, selection or window.
+`setWindow(window: TableWindow | undefined): void` replaces or removes the window;
+see [height-bounded windows](#height-bounded-windows). There is no
 disposal or input API.
 
 The entry point exports `Table`, `sortRows`, `RowSelectionController`, and the types `CellValue`, `Alignment`,
 `CellOverflow`, `BorderStyle`, `CellContext<Row>`, `TableColumn<Row>`,
-`TableOptions<Row>`, `TableTheme<Row>`, `TableMeasurement`, `TableRowRange`,
+`TableOptions<Row>`, `TableTheme<Row>`, `TableWindow`, `TableWindowInfo`,
 `SortDirection`, `RowSortOptions`, `SelectedRow<Row>`, `RowSelectionChange<Row>`,
 `RowSelectionOptions<Row>`, `TableSelectionPresentation` and `SelectionMarkerContext<Row>`.
 Accessors return literal strings,
@@ -229,7 +238,8 @@ nullish values become empty cells. Importing the library registers no commands
 and starts no timers; only the explicitly loaded examples do so.
 
 ```ts
-const layout = table.measure(80); // Shares the render cache.
+table.setWindow({ offset: 0, maxHeight: 12 });
+const visible = table.getWindow(80); // Dataset range at this width.
 table.setColumns(columns);
 table.setTheme(theme); // Pass {} to remove styling callbacks.
 table.setOptions({ columns, rows: [] }); // Full replacement: defaults, no theme.
@@ -259,26 +269,26 @@ const definitions: readonly TableColumn<Task>[] = [
     compare: (a, b) => a.seconds - b.seconds,
   },
 ];
-// Sort the entire dataset BEFORE slicing or fitting height-budgeted pages.
+// Sort the entire dataset before supplying it to the table.
 const ordered = sortRows(rows, definitions, {
   columnId: "time",
   direction: "descending",
 });
-table.setRows(ordered.slice(pageStart, pageEnd));
+table.setRows(ordered);
 ```
 
 Keep full sorting definitions separately from any responsive display subset so
 hidden columns remain sortable. Unknown IDs throw `Error` with
 `Unknown sort column ID: "<id>"`; columns without `compare` throw `Error` with
 `Sort column "<id>" has no comparator`, even for empty input. Extensions own sort
-state, input, paging, and redraw requests; the helper mutates neither rows nor
+state, input, window navigation, and redraw requests; the helper mutates neither rows nor
 columns (comparators must also avoid mutation).
 
 ## Row selection and caller-owned actions
 
 `RowSelectionController<Row>` is the selection controller: it owns identity over the
 **entire current ordered/filtered dataset**. `TableSelectionPresentation` supplies
-only the visual selection for a table's current rows; `Table` renders/measures that slice. Extensions own input, focus, pages,
+only the visual selection for the table's dataset. `Table` renders its window. Extensions own input, focus, navigation,
 actions and lifecycle. Neither object dispatches actions or schedules redraws.
 
 ```ts
@@ -312,16 +322,16 @@ in-place mutation alone emits nothing. Callback exceptions propagate without rol
 Callbacks must not synchronously mutate the same controller.
 
 `TableSelectionPresentation` is `{ rowIndex: number | null, focused: boolean }`:
-`table.setSelection({ rowIndex: selected ? selected.rowIndex - page.start : null,
-focused })` maps a **dataset row index** to a **table row index**.
-`SelectedRow.rowIndex` indexes the controller's full dataset; `TableSelectionPresentation.rowIndex`,
-`CellContext.rowIndex` and `SelectionMarkerContext.rowIndex` index the table's current rows.
-The field name remains `rowIndex` in each context, but the two coordinate systems are distinct.
+`table.setSelection({ rowIndex: selected?.rowIndex ?? null, focused })` uses a
+zero-based index into the full dataset supplied to the table, not an index relative
+to the visible window. `SelectedRow.rowIndex`, `TableSelectionPresentation.rowIndex`,
+`CellContext.rowIndex` and `SelectionMarkerContext.rowIndex` share that coordinate
+system when the controller and table receive the same ordered rows.
 Providing selection, even null/out-of-range, reserves two terminal cells outside
 the left edge. Omission or `setSelection(undefined)` removes the gutter;
 full-replacement `setOptions` omission also removes it. Accepted presentation is
 copied; indices must be nonnegative safe integers or null. Invalid setters preserve
-configuration/cache. Selection setters always invalidate but never emit events.
+configuration/cache. Selection setters refresh presentation without rebuilding layout and never emit events.
 
 Focused/unfocused first-line markers are `→ `/`• ` (`> `/`* ` for ASCII borders).
 Headers, continuation lines and unselected rows reserve blank gutter space.
@@ -331,14 +341,14 @@ receives a table row index and follows the same pure, width-preserving, self-clo
 contract as other styling callbacks. Style the identifying cell/marker in live accent
 when focused and the unfocused marker quietly; plain markers still work without color.
 
-On data/order or geometry changes, reconcile the full controller, fit candidates
-with gutter enabled, then restore the selected slice and table row index before displaying.
-Measurements change Table rows but not controller identity. Selection-only navigation
-reuses page boundaries; focus/theme changes require presentation invalidation, not
-refitting. Batch updates and request one redraw, including row updates that emit no
-selection event. Rendering should return prepared output without domain mutations
-or I/O. Empty datasets have no synthetic page or confirm action. A selected row
-that cannot fit keeps its identity but cannot be activated until visible.
+On data/order changes, reconcile the controller and supply the full ordered rows
+to the table. Set selection with its dataset index and update the window's
+`keepVisible` target on navigation. Geometry changes recompute the visible range
+at the new width and height budget. Window/selection-only changes reuse layout.
+Batch updates and request one redraw, including row updates that emit no selection
+event. Rendering should return prepared output without domain mutations or I/O.
+Empty datasets have no confirm action. A selected row that cannot fit keeps its
+identity but cannot be activated until visible; use `getWindow(width)` to check.
 
 ### Optional async extension recipe
 
@@ -402,13 +412,12 @@ opt into example commands and lifecycle behavior; importing the library does not
 - `/table-demo clear` stops the timer and removes the widget. Re-running the
   command replaces the previous widget; disposal and session shutdown also stop it.
 - `/table-screen` chooses one of 24 tasks in a focused managed overlay. Configured
-  `tui.select.up/down` move by logical row, crossing pages and clamping at endpoints;
-  `pageUp/pageDown` select the destination page's first row. Configured confirm
+  `tui.select.up/down` move by logical row, scrolling the window and clamping at endpoints. Configured confirm
   chooses the visible, eligible task; cancel dismisses without choosing. Movement
   never dispatches. Choosing posts a task-result notification; cancellation closes silently.
   Every opening starts fresh. `s` cycles original order → task ascending → task
   descending → numeric time ascending → numeric time descending → original order,
-  preserving selected ID. Configured select actions take precedence over `s`.
+  preserving selected ID. The position caption shows `selectedIndex + 1 / total`. Configured select actions take precedence over `s`.
   Sorting uses full definitions even when Time is hidden. Close and choose hints
   take priority over secondary metadata. Tiny layouts retain close/navigation and
   resize recovery, but hidden or non-fitting targets cannot be activated.
@@ -428,7 +437,7 @@ The extension caps the **available component width** at 100 terminal cells with
 `taskViewportWidth`, keeping Status and Time near task names even on a terminal
 200 cells wide. This reading-width policy is shared by the widget and inspection overlay,
 not a global Table cap. Apply it after subtracting any panel insets; use the same
-effective width for column selection, measurement/paging and rendering:
+effective width for column selection, window queries and rendering:
 
 - At an available component width of 48 terminal cells and above (including 60 and 80), show Task, Status and Time.
 - Below 48, remove Time first; retain Task and Status down to 40.
@@ -473,7 +482,7 @@ const view = {
 ```
 
 The widget's `taskTableView` implements this wrapper; inspection applies the same
-selected column layout to its display and page-fitting probe at the same effective width.
+selected column layout to its single table at the same effective width.
 Each column layout pairs stable `columns` with `hiddenLabels`: `[]` at full width,
 `["Time"]` below 48, and `["Status", "Time"]` below 40. Extensions can use this
 metadata for the hidden-column notice without duplicating breakpoint decisions. Both show a muted,
@@ -498,25 +507,28 @@ extension. Widget timers are stopped idempotently on removal, replacement, dispo
 session replacement and reload/shutdown. The screen creates no live resources.
 The table itself still needs no disposal hook.
 
-The inspection example demonstrates **paging, not scrolling or virtualization**.
-`examples/height-paging.ts` measures each candidate page, including header and table overhead
-costs, without splitting rows. It deliberately serves a small dataset, not large
-lists. The centered overlay requests `taskReadingWidth` (an available component width of 100 terminal cells),
-`maxHeight: "100%"`, top/bottom margins of one and left/right margins of two.
-Pi clamps it to the remaining terminal space. Two native DynamicBorder boundaries,
-a caption and one hint line consume four screen-overhead lines, accounted for by
-`screenOverheadHeight`; no nested box is added. Its visibility callback
-supplies terminal dimensions; subtract the margins before the shared width helper
-derives the same effective
-width for controls, captions, paging and table rendering. Public `tui.terminal.rows` minus vertical margins, screen overhead,
-and the hidden-column notice line (when shown) supplies the table height budget.
-The hidden-column notice is suppressed when there is not room for it plus screen overhead and a body/fallback
-line; configured close controls take priority and the hidden-column notice returns with space. The Table reserves its own gutter; do not subtract it twice. This is not a valid
-budget for ordinary custom screens or nested components. If a row cannot fit,
-inspection shows a notice; if controls consume the budget, it retains the configured
-close hint and a resize notice when space permits. At extreme widths text cannot all be
-visible, but configured cancellation remains active. Unknown Pi host height
-produces a close/recovery notice, not a claim of bounded paging.
+The inspection example supplies the full ordered dataset to one table and scrolls
+with `setWindow`, without a probe table or candidate-page fitting. Column widths
+and wrapped row heights remain based on all rows. This is windowed rendering,
+not virtualization. The centered overlay requests `taskReadingWidth` (an available
+component width of 100 terminal cells), `maxHeight: "100%"`, top/bottom margins of
+one and left/right margins of two. Pi clamps it to the remaining terminal space.
+Two native DynamicBorder boundaries, a caption and one hint line consume four
+screen-overhead lines, accounted for by `screenOverheadHeight`; no nested box is
+added. Subtract margins before deriving the shared effective width for controls,
+captions and table rendering. Public `tui.terminal.rows` minus vertical margins,
+screen overhead and the hidden-column notice line (when shown) supplies the table's
+whole-table `maxHeight` budget. Do not subtract Table headers, borders or separators
+again; Table accounts for these, and reserves its own selection gutter.
+
+The hidden-column notice is suppressed when there is not room for it plus screen
+overhead and a body/fallback line; close controls take priority and the notice
+returns with space. This is not a valid budget for ordinary custom screens or
+nested components. If a selected row cannot fit, inspection shows a notice; if
+controls consume the budget, it retains the configured close hint and a resize
+notice when space permits. At extreme widths text cannot all be visible, but
+configured cancellation remains active. Unknown Pi host height produces a
+close/recovery notice, not a claim of bounded output.
 
 ## Design principles
 

@@ -130,20 +130,23 @@ export interface TableOptions<Row> {
   theme?: TableTheme<Row>;
   /** Reserves a two-terminal-cell gutter, including when no row is selected. */
   selection?: TableSelectionPresentation;
+  /** Whole-row vertical viewport; sizing always uses every supplied row. */
+  window?: TableWindow;
 }
 
-/** Zero-based half-open physical content line range for one logical data row. */
-export interface TableRowRange {
+export interface TableWindow {
+  /** Nonnegative safe integer row index, clamped to the last row (or zero when empty). */
+  offset: number;
+  /** Nonnegative safe integer line budget for the entire table, including header and rules. */
+  maxHeight: number;
+  /** Nonnegative safe integer target; out-of-range ignored, oversized targets show no rows. */
+  keepVisible?: number;
+}
+
+/** Half-open dataset row bounds, not physical lines. No partial rows are reported. */
+export interface TableWindowInfo {
   start: number;
   end: number;
-}
-
-/** Layout at a render width; rules and messages count as table overhead, not row content. */
-export interface TableMeasurement {
-  height: number;
-  headerHeight: number;
-  /** Non-header/non-data-row lines: borders, separators, empty messages or width notices. */
-  tableOverheadHeight: number;
-  rows: TableRowRange[];
+  total: number;
   status: "ready" | "too-narrow" | "hidden";
 }

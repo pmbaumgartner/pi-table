@@ -7,6 +7,20 @@ function positive(value: number, name: string): void {
 }
 
 export function validateOptions<Row>(options: TableOptions<Row>): void {
+  if (options.window) {
+    const fields = {
+      offset: options.window.offset,
+      maxHeight: options.window.maxHeight,
+      ...(options.window.keepVisible === undefined
+        ? {}
+        : { keepVisible: options.window.keepVisible }),
+    };
+    for (const [name, value] of Object.entries(fields)) {
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw new RangeError(`Table window ${name} must be a nonnegative safe integer.`);
+      }
+    }
+  }
   const index = options.selection?.rowIndex;
   if (index !== undefined && index !== null && (!Number.isSafeInteger(index) || index < 0)) {
     throw new RangeError("Table selection rowIndex must be a nonnegative safe integer or null.");

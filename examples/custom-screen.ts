@@ -25,7 +25,6 @@ import {
   taskViewportWidth,
   type Task,
 } from "./task-table.js";
-import { fitTablePages, type TablePage } from "./height-paging.js";
 import { hiddenColumnNotice } from "./hidden-columns.js";
 
 const screenMargin = { top: 1, bottom: 1, left: 2, right: 2 };
@@ -53,17 +52,15 @@ export function createTaskPicker(
   canChooseTask: (task: Task) => boolean = () => true,
   table = createTaskTable(theme),
 ) {
-  // Both tables share sizing and live theme configuration; only present writes the display.
-  const probe = createTaskTable(theme);
-  probe.setSelection({ rowIndex: null, focused: true }); // Reserve the same gutter as the displayed slice.
+  table.setRows(initialRows);
   const selection = new RowSelectionController({
     rows: initialRows,
     getRowId: (row: Task) => row.id,
   });
   let rows = initialRows;
   let ordered = initialRows;
-  let page = 0;
-  let pages: TablePage[] = [];
+  let offset = 0;
+  let bounds = { start: 0, end: 0 };
   let currentLayout: ReturnType<typeof taskColumnLayout> | undefined;
   let closed = false;
   let focused = true;
@@ -100,9 +97,8 @@ export function createTaskPicker(
       visible &&
       selected &&
       canChooseTask(selected.row) &&
-      pages[page] &&
-      selected.rowIndex >= pages[page]!.start &&
-      selected.rowIndex < pages[page]!.end,
+      selected.rowIndex >= bounds.start &&
+      selected.rowIndex < bounds.end,
     );
 
   // Keep a body/fallback line and screen overhead before spending a line on a hidden-column notice.
@@ -114,22 +110,17 @@ export function createTaskPicker(
 
   const present = () => {
     const selected = selection.getSelected();
-    if (selected)
-      page = pages.findIndex(
-        candidate => selected.rowIndex >= candidate.start && selected.rowIndex < candidate.end,
-      );
-    page = pages.length ? Math.max(0, Math.min(page, pages.length - 1)) : 0;
-    const slice = pages[page];
-    table.setRows(slice ? ordered.slice(slice.start, slice.end) : []);
-    table.setSelection({
-      rowIndex: selected && slice ? selected.rowIndex - slice.start : null,
-      focused,
-    });
+    table.setSelection({ rowIndex: selected?.rowIndex ?? null, focused });
     const budget = tableBudget();
-    const measured = table.measure(width);
-    visible = Boolean(
-      slice?.fits && measured.status === "ready" && measured.height <= budget && budget >= 1,
-    );
+    table.setWindow({
+      offset,
+      maxHeight: Number.isSafeInteger(budget) ? Math.max(0, budget) : 0,
+      ...(selected ? { keepVisible: selected.rowIndex } : {}),
+    });
+    const window = table.getWindow(width);
+    bounds = window;
+    offset = window.start;
+    visible = window.status === "ready" && window.end > window.start && budget >= 1;
     let controls = truncateToWidth(closeHint(), width);
     const extras: string[] = [];
     if (canConfirmSelection(selected)) extras.push(hint("tui.select.confirm", "choose"));
@@ -140,8 +131,9 @@ export function createTaskPicker(
     }
     if (focused && sortShortcutAvailable)
       extras.push(rawKeyHint("s", `sort: ${sorts[(sortIndex + 1) % sorts.length]!.label}`));
-    if (focused && page > 0) extras.push(hint("tui.select.pageUp", "previous page"));
-    if (focused && page < pages.length - 1) extras.push(hint("tui.select.pageDown", "next page"));
+    if (focused && bounds.start > 0) extras.push(hint("tui.select.pageUp", "scroll up"));
+    if (focused && bounds.end < ordered.length)
+      extras.push(hint("tui.select.pageDown", "scroll down"));
     for (const item of extras)
       if (visibleWidth(`${controls}  ${item}`) <= width) controls += `  ${item}`;
     if (!Number.isSafeInteger(height)) {
@@ -154,10 +146,10 @@ export function createTaskPicker(
       return;
     }
     const caption = theme().style(
-      `${sorts[sortIndex]!.label}${pages.length ? ` · page ${page + 1}/${pages.length}` : ""} · Task picker`,
+      `${sorts[sortIndex]!.label} · (${selected ? selected.rowIndex + 1 : 0}/${ordered.length}) · Task picker`,
       { fg: "accent", bold: true },
     );
-    const body = !pages.length
+    const body = !ordered.length
       ? [truncateToWidth("No tasks; close or await a data update", width)]
       : visible
         ? table.render(width)
@@ -177,15 +169,8 @@ export function createTaskPicker(
     const columnLayout = taskColumnLayout(width);
     if (columnLayout !== currentLayout) {
       table.setColumns(columnLayout.columns);
-      probe.setColumns(columnLayout.columns);
       currentLayout = columnLayout;
     }
-    pages = fitTablePages(
-      probe,
-      ordered,
-      width,
-      Number.isSafeInteger(height) ? Math.max(0, tableBudget()) : 0,
-    );
     present();
   };
   const updateRows = (next: readonly Task[]) => {
@@ -195,6 +180,7 @@ export function createTaskPicker(
     selection.setRows(nextOrdered); // No callbacks: reconcile and present as one batch.
     rows = next;
     ordered = nextOrdered;
+    table.setRows(ordered);
     refit();
     tui.requestRender();
   };
@@ -246,9 +232,13 @@ export function createTaskPicker(
       if (keybindings.matches(data, "tui.select.up")) selection.move("previous");
       else if (keybindings.matches(data, "tui.select.down")) selection.move("next");
       else if (keybindings.matches(data, "tui.select.pageUp")) {
-        if (page > 0) selection.select(ordered[pages[page - 1]!.start]!.id);
+        const index = selection.getSelected()?.rowIndex ?? 0;
+        const target = Math.max(0, index - Math.max(1, bounds.end - bounds.start));
+        if (ordered[target]) selection.select(ordered[target].id);
       } else if (keybindings.matches(data, "tui.select.pageDown")) {
-        if (page < pages.length - 1) selection.select(ordered[pages[page + 1]!.start]!.id);
+        const index = selection.getSelected()?.rowIndex ?? -1;
+        const target = Math.min(ordered.length - 1, index + Math.max(1, bounds.end - bounds.start));
+        if (ordered[target]) selection.select(ordered[target].id);
       } else if (matchesKey(data, "s")) {
         sortIndex = (sortIndex + 1) % sorts.length;
         updateRows(rows);
@@ -265,7 +255,7 @@ export function createTaskPicker(
 
 export default function customScreenExample(pi: ExtensionAPI): void {
   pi.registerCommand("table-screen", {
-    description: "Choose one of 24 tasks with row navigation, paging and sorting",
+    description: "Choose one of 24 tasks with row scrolling and sorting",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") {
         if (ctx.hasUI) ctx.ui.notify("/table-screen needs the terminal UI", "warning");
