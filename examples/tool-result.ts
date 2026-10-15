@@ -1,4 +1,9 @@
-import type { ExtensionAPI, Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
+import {
+  keyHint,
+  type ExtensionAPI,
+  type Theme,
+  type ToolRenderers,
+} from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { Table, type TableColumn } from "@local/pi-table";
 import { hiddenColumnNotice } from "./hidden-columns.js";
@@ -7,7 +12,7 @@ import { hiddenColumnNotice } from "./hidden-columns.js";
 // No tool execution, result rewriting, or automatic library registration.
 type Todo = { id: number; text: string; done: boolean };
 type Details = { action: string; todos: Todo[]; error?: string };
-export const previewRowLimit = 5;
+export const previewLineLimit = 5;
 
 function detailsOf(value: unknown): Details | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -27,20 +32,14 @@ function detailsOf(value: unknown): Details | undefined {
 }
 
 const columns: readonly TableColumn<Todo>[] = [
-  { id: "id", header: "ID", value: row => row.id, width: 4, overflow: "ellipsis" },
-  {
-    id: "text",
-    header: "Todo",
-    value: row => row.text.replace(/\s+/g, " "),
-    minWidth: 1,
-    overflow: "ellipsis",
-  },
+  { id: "id", header: "ID", value: row => row.id, width: 4, overflow: "wrap" },
+  { id: "text", header: "Todo", value: row => row.text, minWidth: 1, overflow: "wrap" },
   {
     id: "done",
-    header: "Completion",
+    header: "State",
     value: row => (row.done ? "Done" : "Open"),
     width: 5,
-    overflow: "ellipsis",
+    overflow: "wrap",
   },
 ];
 type TodoColumnLayout = {
@@ -50,25 +49,24 @@ type TodoColumnLayout = {
 const fullLayout: TodoColumnLayout = { columns, hiddenLabels: [] };
 const idTextLayout: TodoColumnLayout = {
   columns: columns.slice(0, 2),
-  hiddenLabels: ["Completion"],
+  hiddenLabels: ["State"],
 };
 const textOnlyLayout: TodoColumnLayout = {
   columns: columns.slice(1, 2),
-  hiddenLabels: ["ID", "Completion"],
+  hiddenLabels: ["ID", "State"],
 };
 
-/** Readable preview text: 25 terminal cells with all fields, 20 with ID; narrower drops both. */
+/** Readable collapsed preview: 25 text cells with all fields, 20 with ID. */
 export function todoColumnLayout(width: number): TodoColumnLayout {
   return width >= 40 ? fullLayout : width >= 28 ? idTextLayout : textOnlyLayout;
 }
 
-/** Pure view: fresh per update, bounded single-line rows, no domain mutations or IO. */
+/** Pure view: capped collapsed lines, complete wrapped expansion, no mutations or IO. */
 export function todoResultView(
   d: Details | undefined,
   expanded: boolean,
   partial: boolean,
   failed: boolean,
-  toolCallId: string,
   theme: Theme,
   fallback: string,
 ): Component {
@@ -76,7 +74,7 @@ export function todoResultView(
   const resultState = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
   const summary = `Todos list: ${resultState} · ${rows.length} todos · ${rows.filter(row => row.done).length} done`;
   const table = new Table<Todo>({
-    rows: rows.slice(0, previewRowLimit),
+    rows,
     columns,
     expand: true,
     emptyText: "No todos",
@@ -91,7 +89,14 @@ export function todoResultView(
     render: available => {
       const width = Math.min(100, available);
       if (width <= 0) return [];
-      const line = (text: string) => truncateToWidth(text.replace(/\s+/g, " "), width);
+      const line = (text: string) => truncateToWidth(text, width);
+      const moreLines = (count: number) =>
+        line(
+          theme.fg(
+            "muted",
+            `... (${count} more lines, ${keyHint("app.tools.expand", "to expand")})`,
+          ),
+        );
       const lines = [
         line(
           theme.fg(
@@ -100,33 +105,32 @@ export function todoResultView(
           ),
         ),
       ];
-      if (!expanded) return lines;
-      if (failed || d?.error || !d)
-        lines.push(line(d?.error ?? (fallback || "No structured result yet")));
+      if (failed || d?.error || !d) {
+        const errorLines = new Text(
+          d?.error ?? (fallback || "No structured result yet"),
+          0,
+          0,
+        ).render(width);
+        lines.push(...(expanded ? errorLines : errorLines.slice(0, previewLineLimit)));
+        if (!expanded && errorLines.length > previewLineLimit)
+          lines.push(moreLines(errorLines.length - previewLineLimit));
+      }
       if (d) {
-        const columnLayout = todoColumnLayout(width);
+        const columnLayout = expanded ? fullLayout : todoColumnLayout(width);
         // Only breakpoint crossings change columns; retain the Table layout cache.
         if (columnLayout !== currentLayout) {
           table.setColumns(columnLayout.columns);
           currentLayout = columnLayout;
         }
-        lines.push(...table.render(width));
+        const tableLines = table.render(width);
+        // Keep the header plus bounded physical lines, even for one long todo.
+        const limit = 1 + previewLineLimit;
+        lines.push(...(expanded ? tableLines : tableLines.slice(0, limit)));
         const notice = hiddenColumnNotice(columnLayout.hiddenLabels);
         if (notice) lines.push(line(theme.fg("muted", notice)));
-        lines.push(
-          line(
-            `${Math.max(0, rows.length - previewRowLimit)} rows omitted; values shortened; preview only`,
-          ),
-        );
+        if (!expanded && tableLines.length > limit)
+          lines.push(moreLines(tableLines.length - limit));
       }
-      lines.push(
-        line(
-          partial
-            ? "Full detail available after final result"
-            : "Full rows/values: /table-todo-detail",
-        ),
-      );
-      if (!partial) lines.push(line(`Tool-call ID: ${toolCallId}`));
       return lines;
     },
   };
@@ -162,7 +166,6 @@ export default function (pi: ExtensionAPI) {
           options.expanded,
           options.isPartial,
           context.isError,
-          context.toolCallId,
           theme,
           result.content
             .filter(c => c.type === "text")
@@ -172,34 +175,5 @@ export default function (pi: ExtensionAPI) {
       },
     };
     return renderers;
-  });
-  pi.registerCommand("table-todo-detail", {
-    description: "Inspect full todo list result JSON (optional tool-call ID; edits discarded)",
-    handler: async (args, ctx) => {
-      // Resolve on demand from the current branch, not mutable renderer state.
-      const results = ctx.sessionManager.getBranch().flatMap(entry => {
-        if (
-          entry.type !== "message" ||
-          entry.message.role !== "toolResult" ||
-          entry.message.toolName !== "todo"
-        )
-          return [];
-        const d = detailsOf(entry.message.details);
-        return d?.action === "list" ? [{ id: entry.message.toolCallId, details: d }] : [];
-      });
-      const result = args.trim() ? results.find(r => r.id === args.trim()) : results.at(-1);
-      if (!ctx.hasUI)
-        throw new Error(
-          "Detail dialog needs TUI/RPC; non-UI consumers have the original todo result content/details.",
-        );
-      if (!result) {
-        ctx.ui.notify("No matching final todo list on this branch", "warning");
-        return;
-      }
-      await ctx.ui.editor(
-        `Todo result ${result.id} (edits discarded)`,
-        JSON.stringify(result.details, null, 2),
-      );
-    },
   });
 }
