@@ -38,7 +38,6 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   if (width === 0 || options.columns.length === 0) {
     return unavailable("hidden", []);
   }
-  const gutterWidth = options.selection === undefined ? 0 : 2;
   const padding = options.padding ?? 1;
   const border = options.border ?? "none";
   const glyphs =
@@ -62,7 +61,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
             up: "┴",
           };
   const borderOverhead = glyphs ? options.columns.length + 1 : 0;
-  const required = requiredWidth(options.columns, padding, borderOverhead + gutterWidth);
+  const required = requiredWidth(options.columns, padding, borderOverhead);
   if (required > BigInt(width)) {
     return unavailable("too-narrow", [ellipsize(`Needs width ${required}`, width)]);
   }
@@ -84,7 +83,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   const paddingOverhead = Number(
     requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0),
   );
-  const contentBudget = width - gutterWidth - paddingOverhead - borderOverhead;
+  const contentBudget = width - paddingOverhead - borderOverhead;
   const message =
     options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
   const messageLines = message === "" ? [] : message.split("\n");
@@ -152,7 +151,6 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     const vertical = styleBorder(glyphs?.vertical ?? "");
     const edge = " ".repeat(padding);
     const output: string[] = [];
-    const markers = new Map<number, string>();
     const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
       if (!glyphs) {
         output.push(styleBorder("─".repeat(interiorWidth)));
@@ -205,29 +203,12 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     for (let rowIndex = start; rowIndex < end; rowIndex++) {
       const cells = wrappedRows[rowIndex]!;
       if (rowIndex > start && options.showRowSeparators) rule("middle");
-      const lineStart = output.length;
       const row = options.rows[rowIndex]!;
-      const selected = options.selection?.rowIndex === rowIndex;
-      const selectionFocused = selected && options.selection!.focused;
-      if (selected) {
-        const marker =
-          border === "ascii" ? (selectionFocused ? "> " : "* ") : selectionFocused ? "→ " : "• ";
-        markers.set(
-          lineStart,
-          options.theme?.selectionMarker?.(marker, {
-            row,
-            rowIndex,
-            focused: selectionFocused,
-          }) ?? marker,
-        );
-      }
       appendRow(cells, (segment, columnId) =>
         options.theme?.cell?.(segment, {
           row,
           rowIndex,
           columnId,
-          selected,
-          selectionFocused,
         }),
       );
     }
@@ -243,8 +224,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     if (glyphs) rule("bottom", message !== "" || (!header && rows.length === 0));
     // Grapheme boundaries can change when cells meet padding or neighboring cells.
     // Measuring fragments alone is therefore not enough to guarantee the component width bound.
-    const lines = output.map((content, index) => {
-      const line = (gutterWidth ? (markers.get(index) ?? "  ") : "") + content;
+    const lines = output.map(line => {
       if (visibleWidth(line) <= width) return line;
       // Clipping can discard styling callbacks' closing codes. Keep this exceptional
       // line literal rather than leaking attributes or resetting a parent background.

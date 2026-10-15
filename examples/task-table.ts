@@ -11,9 +11,7 @@ export function taskTheme(theme: () => Theme): TableTheme<Task> {
   return {
     header: text => theme().style(text, { bold: true }),
     border: text => theme().fg("border", text),
-    selectionMarker: (text, { focused }) => theme().fg(focused ? "accent" : "muted", text),
-    cell: (text, { row, columnId, selected, selectionFocused }) => {
-      if (columnId === "name" && selected && selectionFocused) return theme().fg("accent", text);
+    cell: (text, { row, columnId }) => {
       // Domain-specific emphasis belongs to the extension, not the table.
       if (columnId !== "status") return text;
       const active = theme();

@@ -1,253 +1,158 @@
 import {
   DynamicBorder,
+  getSelectListTheme,
   rawKeyHint,
   type ExtensionAPI,
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
+  getKeybindings,
   matchesKey,
   truncateToWidth,
   visibleWidth,
-  type KeybindingsManager,
   type TUI,
 } from "@earendil-works/pi-tui";
+import { SelectTable, sortRows } from "@local/pi-table";
 import {
-  RowSelectionController,
-  sortRows,
-  type RowSortOptions,
-  type SelectedRow,
-} from "@local/pi-table";
-import {
-  createTaskTable,
-  taskColumnLayout,
   taskColumnDefinitions,
+  taskColumnLayout,
   taskReadingWidth,
+  taskTheme,
   taskViewportWidth,
   type Task,
 } from "./task-table.js";
 import { hiddenColumnNotice } from "./hidden-columns.js";
 
-const screenMargin = { top: 1, bottom: 1, left: 2, right: 2 };
-const screenWidth = (columns: number) => taskViewportWidth(Math.max(1, columns - 4));
-const screenHeight = (rows: number) => Math.max(1, rows - 2);
-// Two Pi host boundary lines, a caption and a controls line; excludes the hidden-column notice.
-const screenOverheadHeight = 4;
-
 export function screenTasks(): Task[] {
   return Array.from({ length: 24 }, (_, index) => ({
     id: `task-${index + 1}`,
-    name: `Task ${String(index + 1).padStart(2, "0")}${index === 6 ? "\nMultiline task detail" : ""}`,
+    name: `Task ${String(index + 1).padStart(2, "0")}`,
     status: index % 3 === 0 ? "Running" : index % 3 === 1 ? "Queued" : "Done",
     seconds: (index * 7) % 31,
   }));
 }
 
-/** Example-local seam: replacement/filtering is extension-owned, never a render effect. */
+/** A fixed-size picker: SelectTable owns navigation; the extension owns sorting and closing. */
 export function createTaskPicker(
-  tui: Pick<TUI, "terminal" | "requestRender">,
+  tui: Pick<TUI, "requestRender">,
   theme: () => Theme,
-  keybindings: KeybindingsManager,
-  done: ((task: Task | undefined) => void) | undefined,
+  done: (task: Task | undefined) => void,
   initialRows: readonly Task[] = screenTasks(),
-  canChooseTask: (task: Task) => boolean = () => true,
-  table = createTaskTable(theme),
 ) {
-  table.setRows(initialRows);
-  const selection = new RowSelectionController({
-    rows: initialRows,
-    getRowId: (row: Task) => row.id,
-  });
-  let rows = initialRows;
-  let ordered = initialRows;
-  let offset = 0;
-  let bounds = { start: 0, end: 0 };
-  let currentLayout: ReturnType<typeof taskColumnLayout> | undefined;
   let closed = false;
-  let focused = true;
-  let width = screenWidth(tui.terminal.columns);
-  let height = screenHeight(tui.terminal.rows);
-  let lines: string[] = [];
-  let visible = false;
-  const sorts: readonly { label: string; sort?: RowSortOptions }[] = [
-    { label: "task order" },
-    { label: "task ascending", sort: { columnId: "name", direction: "ascending" } },
-    { label: "task descending", sort: { columnId: "name", direction: "descending" } },
-    { label: "time ascending", sort: { columnId: "time", direction: "ascending" } },
-    { label: "time descending", sort: { columnId: "time", direction: "descending" } },
-  ];
-  let sortIndex = 0;
-  const hint = (action: Parameters<KeybindingsManager["getKeys"]>[0], label: string) =>
-    rawKeyHint(keybindings.getKeys(action).join("/"), label);
-  const closeHint = () => hint("tui.select.cancel", "close");
-  const sortShortcutAvailable = !(
-    [
-      "tui.select.up",
-      "tui.select.down",
-      "tui.select.confirm",
-      "tui.select.cancel",
-      "tui.select.pageUp",
-      "tui.select.pageDown",
-    ] as const
-  ).some(action => keybindings.matches("s", action));
+  let rows = initialRows;
+  let descending = false;
+  let currentLayout = taskColumnLayout(80);
+  const finish = (task: Task | undefined) => {
+    if (closed) return;
+    closed = true;
+    done(task);
+  };
+  const table = new SelectTable<Task>({
+    columns: currentLayout.columns,
+    rows,
+    expand: true,
+    maxVisible: 5,
+    getRowId: row => row.id,
+    theme: taskTheme(theme),
+    // Resolve the host's current theme, including after theme replacement/invalidation.
+    selectTheme: {
+      selectedPrefix: text => getSelectListTheme().selectedPrefix(text),
+      selectedText: text => getSelectListTheme().selectedText(text),
+      description: text => getSelectListTheme().description(text),
+      scrollInfo: text => getSelectListTheme().scrollInfo(text),
+      noMatch: text => getSelectListTheme().noMatch(text),
+    },
+    onSelect: row => finish(row),
+    onCancel: () => finish(undefined),
+  });
   const boundary = new DynamicBorder(text => theme().fg("border", text));
-  const canConfirmSelection = (selected: SelectedRow<Task> | null) =>
-    Boolean(
-      done &&
-      focused &&
-      visible &&
-      selected &&
-      canChooseTask(selected.row) &&
-      selected.rowIndex >= bounds.start &&
-      selected.rowIndex < bounds.end,
-    );
-
-  // Keep a body/fallback line and screen overhead before spending a line on a hidden-column notice.
-  const hiddenColumnNoticeText = () =>
-    height >= screenOverheadHeight + 2 && currentLayout
-      ? hiddenColumnNotice(currentLayout.hiddenLabels)
-      : undefined;
-  const tableBudget = () => height - screenOverheadHeight - (hiddenColumnNoticeText() ? 1 : 0);
-
-  const present = () => {
-    const selected = selection.getSelected();
-    table.setSelection({ rowIndex: selected?.rowIndex ?? null, focused });
-    const budget = tableBudget();
-    table.setWindow({
-      offset,
-      maxHeight: Number.isSafeInteger(budget) ? Math.max(0, budget) : 0,
-      ...(selected ? { keepVisible: selected.rowIndex } : {}),
-    });
-    const window = table.getWindow(width);
-    bounds = window;
-    offset = window.start;
-    visible = window.status === "ready" && window.end > window.start && budget >= 1;
-    let controls = truncateToWidth(closeHint(), width);
-    const extras: string[] = [];
-    if (canConfirmSelection(selected)) extras.push(hint("tui.select.confirm", "choose"));
-    if (focused && ordered.length) {
-      if (!selected || selected.rowIndex > 0) extras.push(hint("tui.select.up", "previous row"));
-      if (!selected || selected.rowIndex < ordered.length - 1)
-        extras.push(hint("tui.select.down", "next row"));
-    }
-    if (focused && sortShortcutAvailable)
-      extras.push(rawKeyHint("s", `sort: ${sorts[(sortIndex + 1) % sorts.length]!.label}`));
-    if (focused && bounds.start > 0) extras.push(hint("tui.select.pageUp", "scroll up"));
-    if (focused && bounds.end < ordered.length)
-      extras.push(hint("tui.select.pageDown", "scroll down"));
-    for (const item of extras)
-      if (visibleWidth(`${controls}  ${item}`) <= width) controls += `  ${item}`;
-    if (!Number.isSafeInteger(height)) {
-      lines = [truncateToWidth(`${closeHint()}  Pi host height unavailable`, width)];
-      return;
-    }
-    if (budget < 1) {
-      lines = [truncateToWidth(closeHint(), width)];
-      if (height >= 2) lines.push(truncateToWidth("Resize to view tasks", width));
-      return;
-    }
-    const caption = theme().style(
-      `${sorts[sortIndex]!.label} · (${selected ? selected.rowIndex + 1 : 0}/${ordered.length}) · Task picker`,
-      { fg: "accent", bold: true },
-    );
-    const body = !ordered.length
-      ? [truncateToWidth("No tasks; close or await a data update", width)]
-      : visible
-        ? table.render(width)
-        : [truncateToWidth("Row cannot fit; resize or navigate", width)];
-    lines = [
-      ...boundary.render(width),
-      truncateToWidth(caption, width),
-      ...body,
-      ...(hiddenColumnNoticeText()
-        ? [truncateToWidth(theme().fg("muted", hiddenColumnNoticeText()!), width)]
-        : []),
-      controls,
-      ...boundary.render(width),
-    ];
-  };
-  const refit = () => {
-    const columnLayout = taskColumnLayout(width);
-    if (columnLayout !== currentLayout) {
-      table.setColumns(columnLayout.columns);
-      currentLayout = columnLayout;
-    }
-    present();
-  };
+  const selectActions = [
+    "tui.select.up",
+    "tui.select.down",
+    "tui.select.pageUp",
+    "tui.select.pageDown",
+    "tui.select.confirm",
+    "tui.select.cancel",
+  ] as const;
+  const canSort = () =>
+    rows.length > 1 && !selectActions.some(action => getKeybindings().matches("s", action));
   const updateRows = (next: readonly Task[]) => {
     if (closed) return;
-    const sort = sorts[sortIndex]!.sort;
-    const nextOrdered = sort ? sortRows(next, taskColumnDefinitions, sort) : next;
-    selection.setRows(nextOrdered); // No callbacks: reconcile and present as one batch.
     rows = next;
-    ordered = nextOrdered;
-    table.setRows(ordered);
-    refit();
+    table.setRows(
+      descending
+        ? sortRows(rows, taskColumnDefinitions, { columnId: "name", direction: "descending" })
+        : rows,
+    );
     tui.requestRender();
   };
-  selection.first(); // Deliberate entry selection before the first presentation.
-  refit();
   return {
     get focused() {
-      return focused;
+      return table.focused;
     },
-    set focused(next: boolean) {
-      if (!closed && focused !== next) {
-        focused = next;
-        present();
-      }
+    set focused(value: boolean) {
+      if (!closed) table.focused = value;
     },
-    render: () => lines.slice(),
     updateRows,
-    prepareViewport: (columns: number, rows: number) => {
-      const w = screenWidth(columns),
-        h = screenHeight(rows);
-      if (closed || (width === w && Object.is(height, h))) return;
-      width = w;
-      height = h;
-      refit();
-      tui.requestRender();
-    },
-    invalidate: () => {
-      if (!closed) {
-        table.invalidate();
-        present();
+    render(availableWidth: number) {
+      const width = taskViewportWidth(availableWidth);
+      if (width <= 0) return [];
+      const layout = taskColumnLayout(width);
+      if (layout !== currentLayout) {
+        table.setColumns(layout.columns);
+        currentLayout = layout;
       }
+      const state = table.getNavigationState();
+      const controls: string[] = [];
+      const hint = (action: (typeof selectActions)[number], label: string) => {
+        const keys = getKeybindings().getKeys(action);
+        if (keys.length) controls.push(rawKeyHint(keys.join("/"), label));
+      };
+      if (table.focused && !closed) {
+        hint("tui.select.cancel", "close");
+        if (state.canConfirm) hint("tui.select.confirm", "choose");
+        if (state.canMoveUp) hint("tui.select.up", "previous");
+        if (state.canMoveDown) hint("tui.select.down", "next");
+        if (state.canPageUp) hint("tui.select.pageUp", "page up");
+        if (state.canPageDown) hint("tui.select.pageDown", "page down");
+        if (canSort())
+          controls.push(rawKeyHint("s", descending ? "task order" : "sort descending"));
+      }
+      let footer = truncateToWidth(controls[0] ?? "", width);
+      for (const control of controls.slice(1)) {
+        if (visibleWidth(`${footer}  ${control}`) <= width) footer += `  ${control}`;
+      }
+      const notice = hiddenColumnNotice(layout.hiddenLabels);
+      return [
+        ...boundary.render(width),
+        truncateToWidth(
+          theme().style(`Task picker · ${descending ? "task descending" : "task order"}`, {
+            fg: "accent",
+            bold: true,
+          }),
+          width,
+        ),
+        ...table.render(width),
+        ...(notice ? [truncateToWidth(theme().fg("muted", notice), width)] : []),
+        footer,
+        ...boundary.render(width),
+      ];
     },
-    handleInput: (data: string) => {
+    invalidate() {
+      if (!closed) table.invalidate();
+    },
+    handleInput(data: string) {
       if (closed) return;
-      if (keybindings.matches(data, "tui.select.cancel")) {
-        closed = true;
-        done?.(undefined);
-        return;
+      if (table.focused && canSort() && matchesKey(data, "s")) {
+        descending = !descending;
+        updateRows(rows); // setRows preserves the selected task ID through reordering.
+      } else {
+        table.handleInput(data);
+        tui.requestRender();
       }
-      if (!focused) return;
-      if (keybindings.matches(data, "tui.select.confirm")) {
-        const selected = selection.getSelected(); // One action-target snapshot.
-        if (canConfirmSelection(selected)) {
-          closed = true;
-          done!(selected!.row);
-        }
-        return;
-      }
-      if (keybindings.matches(data, "tui.select.up")) selection.move("previous");
-      else if (keybindings.matches(data, "tui.select.down")) selection.move("next");
-      else if (keybindings.matches(data, "tui.select.pageUp")) {
-        const index = selection.getSelected()?.rowIndex ?? 0;
-        const target = Math.max(0, index - Math.max(1, bounds.end - bounds.start));
-        if (ordered[target]) selection.select(ordered[target].id);
-      } else if (keybindings.matches(data, "tui.select.pageDown")) {
-        const index = selection.getSelected()?.rowIndex ?? -1;
-        const target = Math.min(ordered.length - 1, index + Math.max(1, bounds.end - bounds.start));
-        if (ordered[target]) selection.select(ordered[target].id);
-      } else if (matchesKey(data, "s")) {
-        sortIndex = (sortIndex + 1) % sorts.length;
-        updateRows(rows);
-        return;
-      } else return;
-      present();
-      tui.requestRender();
     },
-    dispose: () => {
+    dispose() {
       closed = true;
     },
   };
@@ -261,24 +166,14 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         if (ctx.hasUI) ctx.ui.notify("/table-screen needs the terminal UI", "warning");
         return;
       }
-      let prepareViewport: (width: number, height: number) => void = () => {};
       const chosen = await ctx.ui.custom<Task | undefined>(
-        (tui, _theme, bindings, done) => {
-          const picker = createTaskPicker(tui, () => ctx.ui.theme, bindings, done);
-          prepareViewport = picker.prepareViewport;
-          return picker;
-        },
+        (tui, _theme, _bindings, done) => createTaskPicker(tui, () => ctx.ui.theme, done),
         {
           overlay: true,
           overlayOptions: {
             width: taskReadingWidth,
-            maxHeight: "100%",
-            margin: screenMargin,
+            margin: { top: 1, bottom: 1, left: 2, right: 2 },
             anchor: "center",
-            visible: (width, height) => {
-              prepareViewport(width, height);
-              return true;
-            },
           },
         },
       );

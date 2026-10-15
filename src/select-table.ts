@@ -1,0 +1,239 @@
+import {
+  getKeybindings,
+  truncateToWidth,
+  type Component,
+  type SelectListTheme,
+} from "@earendil-works/pi-tui";
+import { normalizeCellText } from "./cell-text.js";
+import { Table } from "./table.js";
+import type { TableColumn, TableOptions, TableTheme } from "./types.js";
+
+export interface SelectTableOptions<Row> extends Omit<
+  TableOptions<Row>,
+  "window" | "showRowSeparators"
+> {
+  /** Positive safe integer number of single-line data rows, excluding headers and rules. */
+  maxVisible: number;
+  /** Stable, unique, nonempty IDs. Order and IDs are snapshotted; row references are retained. */
+  getRowId: (row: Row) => string;
+  selectTheme: SelectListTheme;
+  onSelect?: (row: Row) => void;
+  onCancel?: () => void;
+  onSelectionChange?: (row: Row | null) => void;
+}
+
+export interface SelectTableNavigationState {
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  canPageUp: boolean;
+  canPageDown: boolean;
+  canConfirm: boolean;
+  hasMoreRows: boolean;
+}
+
+type Entry<Row> = { id: string; row: Row };
+const singleLine = (value: Parameters<typeof normalizeCellText>[0]) =>
+  normalizeCellText(value).replace(/\n+/g, " ").trim();
+
+/** Fixed-row-height selector. The screen owns hints, text input, completion and redraws. */
+export class SelectTable<Row> implements Component {
+  private readonly options: SelectTableOptions<Row>;
+  private readonly table: Table<Row>;
+  private entries: Entry<Row>[] = [];
+  private visible: Entry<Row>[] = [];
+  private filter: ((row: Row) => boolean) | undefined;
+  private index = -1;
+  private offset = 0;
+  private columns: readonly TableColumn<Row>[];
+  private tableTheme: TableTheme<Row>;
+  private selectTheme: SelectListTheme;
+  focused = true;
+  /** Synchronous callbacks after state commit; exceptions propagate without rollback. */
+  onSelect: ((row: Row) => void) | undefined;
+  onCancel: (() => void) | undefined;
+  onSelectionChange: ((row: Row | null) => void) | undefined;
+
+  constructor(options: SelectTableOptions<Row>) {
+    if (!Number.isSafeInteger(options.maxVisible) || options.maxVisible <= 0) {
+      throw new RangeError("SelectTable maxVisible must be a positive safe integer.");
+    }
+    this.options = { ...options };
+    this.columns = this.flattenColumns(options.columns);
+    this.tableTheme = options.theme ?? {};
+    this.selectTheme = options.selectTheme;
+    this.table = new Table(this.tableOptions([]));
+    this.setRows(options.rows);
+    this.onSelect = options.onSelect;
+    this.onCancel = options.onCancel;
+    this.onSelectionChange = options.onSelectionChange;
+  }
+
+  private flattenColumns(columns: readonly TableColumn<Row>[]): TableColumn<Row>[] {
+    return columns.map(column => ({
+      ...column,
+      header: singleLine(column.header),
+      value: row => singleLine(column.value(row)),
+      overflow: "ellipsis",
+    }));
+  }
+
+  private tableOptions(rows: readonly Row[]): TableOptions<Row> {
+    return {
+      ...this.options,
+      columns: this.columns,
+      rows,
+      showRowSeparators: false,
+      emptyText: singleLine(this.options.emptyText ?? "No matching rows"),
+      theme: {
+        ...this.tableTheme,
+        emptyText: text => this.selectTheme.noMatch(this.tableTheme.emptyText?.(text) ?? text),
+      },
+    };
+  }
+
+  private reconcile(entries: Entry<Row>[], filter: ((row: Row) => boolean) | undefined): void {
+    // Evaluate accessors/predicates before committing so failed updates leave selection intact.
+    const visible = filter ? entries.filter(entry => filter(entry.row)) : entries.slice();
+    const previous = this.visible[this.index];
+    const retained = previous ? visible.findIndex(entry => entry.id === previous.id) : -1;
+    const index = retained >= 0 ? retained : Math.min(Math.max(0, this.index), visible.length - 1);
+    this.entries = entries;
+    this.visible = visible;
+    this.filter = filter;
+    this.index = index;
+    this.table.setRows(visible.map(entry => entry.row));
+    this.keepVisible();
+    const current = visible[index];
+    if (previous?.id !== current?.id || previous?.row !== current?.row) {
+      this.onSelectionChange?.(current?.row ?? null);
+    }
+  }
+
+  /** Preserve the selected ID; otherwise choose the row at its old position, or the last row. */
+  setRows(rows: readonly Row[]): void {
+    const ids = new Set<string>();
+    const entries = rows.map(row => {
+      const id = this.options.getRowId(row);
+      if (typeof id !== "string" || id.length === 0 || ids.has(id)) {
+        throw new RangeError("SelectTable row IDs must be unique nonempty strings.");
+      }
+      ids.add(id);
+      return { id, row };
+    });
+    this.reconcile(entries, this.filter);
+  }
+
+  /** Filter the full row set, preserving a surviving selection; undefined clears the filter. */
+  setFilter(predicate: ((row: Row) => boolean) | undefined): void {
+    this.reconcile(this.entries, predicate);
+  }
+
+  getSelected(): Row | null {
+    return this.visible[this.index]?.row ?? null;
+  }
+
+  /** Select a visible ID; unknown or filtered-out IDs leave selection unchanged. */
+  select(id: string): void {
+    const index = this.visible.findIndex(entry => entry.id === id);
+    if (index >= 0) this.moveTo(index);
+  }
+
+  private moveTo(index: number): void {
+    if (index === this.index || this.visible.length === 0) return;
+    this.index = index;
+    this.keepVisible();
+    this.onSelectionChange?.(this.getSelected());
+  }
+
+  private keepVisible(): void {
+    const count = this.options.maxVisible;
+    this.offset = Math.max(0, Math.min(this.offset, this.visible.length - count));
+    if (this.index < this.offset) this.offset = Math.max(0, this.index);
+    if (this.index >= this.offset + count) this.offset = this.index - count + 1;
+  }
+
+  getNavigationState(): SelectTableNavigationState {
+    const active = this.focused && this.visible.length > 0;
+    return {
+      canMoveUp: active && this.visible.length > 1,
+      canMoveDown: active && this.visible.length > 1,
+      canPageUp: active && this.index > 0,
+      canPageDown: active && this.index < this.visible.length - 1,
+      canConfirm: active,
+      hasMoreRows: this.visible.length > this.options.maxVisible,
+    };
+  }
+
+  handleInput(data: string): void {
+    if (!this.focused) return;
+    const kb = getKeybindings();
+    const total = this.visible.length;
+    if (kb.matches(data, "tui.select.up")) {
+      if (total) this.moveTo((this.index + total - 1) % total);
+    } else if (kb.matches(data, "tui.select.down")) {
+      if (total) this.moveTo((this.index + 1) % total);
+    } else if (kb.matches(data, "tui.select.pageUp")) {
+      if (total) this.moveTo(Math.max(0, this.index - this.options.maxVisible));
+    } else if (kb.matches(data, "tui.select.pageDown")) {
+      if (total) this.moveTo(Math.min(total - 1, this.index + this.options.maxVisible));
+    } else if (kb.matches(data, "tui.select.confirm")) {
+      const selected = this.visible[this.index];
+      if (selected) this.onSelect?.(selected.row);
+    } else if (kb.matches(data, "tui.select.cancel")) {
+      this.onCancel?.();
+    }
+  }
+
+  render(width: number): string[] {
+    if (!Number.isSafeInteger(width) || width < 0) {
+      throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
+    }
+    if (width === 0) return [];
+    const border = (this.options.border ?? "none") !== "none";
+    const header = this.options.showHeader !== false;
+    const firstRow = (border ? 1 : 0) + (header ? 1 + (border ? 1 : 0) : 0);
+    const overhead = (header ? 1 : 0) + (border ? 2 + (header && this.visible.length ? 1 : 0) : 0);
+    this.table.setWindow({
+      offset: this.offset,
+      maxHeight: Math.min(Number.MAX_SAFE_INTEGER, this.options.maxVisible + overhead),
+    });
+    const contentWidth = Math.max(0, width - 2);
+    const window = this.table.getWindow(contentWidth);
+    const lines = this.table.render(contentWidth).map((line, lineIndex) => {
+      const rowIndex = window.start + lineIndex - firstRow;
+      const selected =
+        window.status === "ready" &&
+        lineIndex >= firstRow &&
+        rowIndex < window.end &&
+        rowIndex === this.index;
+      const prefix = selected ? (this.focused ? "→ " : "• ") : "  ";
+      return selected && this.focused
+        ? this.selectTheme.selectedPrefix(prefix) + this.selectTheme.selectedText(line)
+        : prefix + line;
+    });
+    if (this.visible.length > this.options.maxVisible) {
+      lines.push(
+        this.selectTheme.scrollInfo(
+          truncateToWidth(`  (${this.index + 1}/${this.visible.length})`, width),
+        ),
+      );
+    }
+    return lines;
+  }
+
+  setColumns(columns: readonly TableColumn<Row>[]): void {
+    const next = this.flattenColumns(columns);
+    this.table.setColumns(next);
+    this.columns = next;
+  }
+
+  setTheme(theme: TableTheme<Row>, selectTheme: SelectListTheme = this.selectTheme): void {
+    this.tableTheme = theme;
+    this.selectTheme = selectTheme;
+    this.table.setTheme(this.tableOptions([]).theme!);
+  }
+
+  invalidate(): void {
+    this.table.invalidate();
+  }
+}

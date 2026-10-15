@@ -4,7 +4,6 @@ import { prepareTable } from "./render.js";
 import type {
   TableColumn,
   TableOptions,
-  TableSelectionPresentation,
   TableTheme,
   TableWindow,
   TableWindowInfo,
@@ -24,7 +23,6 @@ export class Table<Row> implements Component {
   private snapshot(options: TableOptions<Row>): TableOptions<Row> {
     return {
       ...options,
-      ...(options.selection === undefined ? {} : { selection: { ...options.selection } }),
       ...(options.window === undefined ? {} : { window: { ...options.window } }),
     };
   }
@@ -61,18 +59,6 @@ export class Table<Row> implements Component {
     validateOptions(options);
     this.options = this.snapshot(options);
     this.invalidate();
-  }
-
-  setSelection(selection: TableSelectionPresentation | undefined): void {
-    const { selection: previous, ...options } = this.options;
-    const next = {
-      ...options,
-      ...(selection === undefined ? {} : { selection: { ...selection } }),
-    };
-    validateOptions(next);
-    if ((previous === undefined) !== (selection === undefined)) this.prepared = undefined;
-    this.options = next;
-    this.cache = undefined;
   }
 
   setRows(rows: readonly Row[]): void {

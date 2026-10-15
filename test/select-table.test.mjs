@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  getKeybindings,
+  setKeybindings,
+  KeybindingsManager,
+  TUI_KEYBINDINGS,
+  stripTerminalSequences,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
+import { SelectTable, sortRows } from "../dist/index.js";
+
+const identity = text => text;
+const theme = {
+  selectedPrefix: identity,
+  selectedText: identity,
+  description: identity,
+  scrollInfo: identity,
+  noMatch: identity,
+};
+const rows = Array.from("abcdefg", (id, index) => ({ id, name: id.repeat(index + 1) }));
+const columns = [
+  {
+    id: "name",
+    header: "Name",
+    value: row => row.name,
+    compare: (a, b) => a.name.localeCompare(b.name),
+  },
+];
+const make = (options = {}) =>
+  new SelectTable({
+    columns,
+    rows,
+    getRowId: row => row.id,
+    maxVisible: 3,
+    selectTheme: theme,
+    ...options,
+  });
+const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
+
+test("wrap, page, synchronous confirm/cancel and navigation state use configured bindings", () => {
+  const previous = getKeybindings();
+  setKeybindings(
+    new KeybindingsManager(TUI_KEYBINDINGS, {
+      "tui.select.up": "u",
+      "tui.select.down": "d",
+      "tui.select.pageUp": "b",
+      "tui.select.pageDown": "f",
+      "tui.select.confirm": "y",
+      "tui.select.cancel": "x",
+    }),
+  );
+  try {
+    const changes = [],
+      chosen = [];
+    let cancelled = 0;
+    const picker = make({
+      onSelectionChange: row => changes.push(row),
+      onSelect: row => chosen.push(row),
+      onCancel: () => cancelled++,
+    });
+    assert.deepEqual(changes, []);
+    assert.equal(picker.getSelected(), rows[0]);
+    assert.deepEqual(picker.getNavigationState(), {
+      canMoveUp: true,
+      canMoveDown: true,
+      canPageUp: false,
+      canPageDown: true,
+      canConfirm: true,
+      hasMoreRows: true,
+    });
+    picker.handleInput("\x1b[B"); // Rebound default must not move.
+    assert.equal(picker.getSelected(), rows[0]);
+    picker.handleInput("u");
+    assert.equal(picker.getSelected(), rows[6]);
+    assert.equal(picker.getNavigationState().canPageDown, false);
+    assert.match(plain(picker).join("\n"), /→.*ggggggg/);
+    picker.handleInput("d");
+    assert.equal(picker.getSelected(), rows[0]);
+    picker.handleInput("f");
+    assert.equal(picker.getSelected(), rows[3]);
+    picker.handleInput("f");
+    picker.handleInput("f");
+    assert.equal(picker.getSelected(), rows[6]);
+    picker.handleInput("b");
+    assert.equal(picker.getSelected(), rows[3]);
+    picker.handleInput("y");
+    assert.deepEqual(chosen, [rows[3]], "confirm dispatches before returning");
+    picker.handleInput("x");
+    assert.equal(cancelled, 1);
+    picker.focused = false;
+    picker.handleInput("y");
+    picker.handleInput("d");
+    picker.handleInput("x");
+    assert.equal(chosen.length, 1);
+    assert.equal(cancelled, 1);
+    assert.equal(picker.getNavigationState().canConfirm, false);
+    assert.match(plain(picker).join("\n"), /•.*dddd/);
+    assert.deepEqual(changes, [rows[6], rows[0], rows[3], rows[6], rows[3]]);
+  } finally {
+    setKeybindings(previous);
+  }
+});
+
+test("selection follows IDs through sort, replacement, filtering and defined removal neighbors", () => {
+  const changes = [];
+  const picker = make({ onSelectionChange: row => changes.push(row) });
+  picker.select("d");
+  picker.setRows(sortRows(rows, columns, { columnId: "name", direction: "descending" }));
+  assert.equal(picker.getSelected(), rows[3]);
+  assert.deepEqual(changes, [rows[3]], "reordering same identity is not a selection change");
+  const replacement = { ...rows[3], name: "updated" };
+  picker.setRows(rows.map(row => (row.id === "d" ? replacement : row)));
+  assert.equal(picker.getSelected(), replacement);
+  picker.setRows(rows.filter(row => row.id !== "d"));
+  assert.equal(picker.getSelected(), rows[4], "next row now occupies old position");
+  picker.select("g");
+  picker.setRows(rows.slice(0, 3));
+  assert.equal(picker.getSelected(), rows[2], "last survivor when old position is past end");
+  picker.setRows(rows);
+  picker.setFilter(row => row.id >= "b");
+  assert.equal(picker.getSelected(), rows[2]);
+  picker.setFilter(row => row.id >= "f");
+  assert.equal(picker.getSelected(), rows[6]);
+  picker.select("a");
+  assert.equal(picker.getSelected(), rows[6], "filtered IDs cannot be selected");
+  picker.setFilter(() => false);
+  assert.equal(picker.getSelected(), null);
+  assert.equal(picker.getNavigationState().canConfirm, false);
+  picker.setFilter(undefined);
+  assert.equal(picker.getSelected(), rows[0]);
+  picker.setRows([]);
+  picker.setRows([rows[1]]);
+  assert.equal(picker.getSelected(), rows[1]);
+  assert.equal(picker.getNavigationState().canMoveDown, false);
+  assert.equal(changes.at(-1), rows[1]);
+});
+
+test("empty results cancel but never confirm; callbacks observe committed state and propagate errors", () => {
+  const picker = make({ rows: [] });
+  let cancelled = false;
+  picker.onSelect = () => assert.fail("empty confirmation");
+  picker.onCancel = () => {
+    cancelled = true;
+  };
+  for (const key of ["\x1b[A", "\x1b[B", "\x1b[5~", "\x1b[6~", "\r"]) picker.handleInput(key);
+  assert.equal(picker.getSelected(), null);
+  picker.handleInput("\x1b");
+  assert.ok(cancelled);
+  picker.setRows(rows);
+  picker.onSelectionChange = row => {
+    assert.equal(row, picker.getSelected());
+    throw new Error("callback");
+  };
+  assert.throws(() => picker.select("c"), /callback/);
+  assert.equal(picker.getSelected(), rows[2]);
+});
+
+test("invalid ID or predicate updates preserve current rows and selection", () => {
+  const picker = make();
+  picker.select("b");
+  const before = plain(picker);
+  assert.throws(() => picker.setRows([rows[0], rows[0]]), /unique/);
+  assert.throws(() => picker.setRows([{ id: "", name: "bad" }]), /nonempty/);
+  assert.throws(
+    () =>
+      picker.setFilter(() => {
+        throw new Error("predicate");
+      }),
+    /predicate/,
+  );
+  assert.equal(picker.getSelected(), rows[1]);
+  assert.deepEqual(plain(picker), before);
+});
+
+test("single-line windowing uses full filtered dataset widths and survives resize", () => {
+  const picker = make({ rows: [{ id: "a", name: "a\nb\r\nc" }, ...rows.slice(1)], maxVisible: 2 });
+  const initial = plain(picker);
+  assert.equal(initial.length, 4, "one header, two data rows and position");
+  assert.match(initial[1], /a b c/);
+  assert.equal(initial[0].length, 11, "offscreen longest row sets natural width");
+  picker.select("g");
+  for (const width of [80, 60, 12, 7, 3, 2, 1, 0, 80]) {
+    const lines = picker.render(width);
+    assert.ok(
+      lines.every(line => visibleWidth(line) <= width),
+      `width ${width}`,
+    );
+    assert.equal(picker.getSelected(), rows[6]);
+    if (width >= 12) assert.match(lines.map(stripTerminalSequences).join("\n"), /→.*ggggggg/);
+  }
+  picker.setColumns([{ ...columns[0], width: 3 }]);
+  assert.match(plain(picker).join("\n"), /\.\.\./);
+});
+
+test("borders, flattened headers and theme hooks align selection to a single data line", () => {
+  const calls = [];
+  const picker = make({
+    border: "rounded",
+    maxVisible: 2,
+    columns: [{ ...columns[0], header: "Two\nlines" }],
+    selectTheme: {
+      ...theme,
+      selectedPrefix: text => {
+        calls.push(["prefix", text]);
+        return text;
+      },
+      selectedText: text => {
+        calls.push(["selected", text]);
+        return text;
+      },
+      scrollInfo: text => {
+        calls.push(["scroll", stripTerminalSequences(text)]);
+        return text;
+      },
+      noMatch: text => {
+        calls.push(["empty", text]);
+        return text;
+      },
+    },
+  });
+  const lines = plain(picker, 60);
+  assert.match(lines[1], /Two lines/);
+  assert.match(lines[3], /^→ .*a/);
+  assert.equal(lines.length, 7);
+  assert.equal(calls.filter(([kind]) => kind === "selected").length, 1);
+  assert.ok(calls.some(([kind, value]) => kind === "scroll" && value === "  (1/7)"));
+  picker.setFilter(() => false);
+  assert.match(plain(picker).join("\n"), /No matching rows/);
+  assert.ok(calls.some(([kind]) => kind === "empty"));
+  let newTheme = false;
+  picker.setTheme(
+    {},
+    {
+      ...theme,
+      noMatch: text => {
+        newTheme = true;
+        return text;
+      },
+    },
+  );
+  picker.render(60);
+  assert.ok(newTheme);
+});

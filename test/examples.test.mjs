@@ -4,6 +4,8 @@ import { createJiti } from "jiti";
 import {
   KeybindingsManager,
   TUI_KEYBINDINGS,
+  getKeybindings,
+  setKeybindings,
   stripTerminalSequences,
   visibleWidth,
   truncateToWidth,
@@ -105,7 +107,7 @@ test("task column layouts describe omitted fields and restore stable columns on 
   assert.equal(taskColumnLayout(100), full, "growth restores the original column layout");
 });
 
-test("task boundary layouts retain readable ordinary and multiline names with or without gutter", () => {
+test("task boundary layouts retain readable ordinary and multiline names", () => {
   const rows = [
     { id: "build", name: "Build terminal table", status: "Running", seconds: 12 },
     {
@@ -116,33 +118,27 @@ test("task boundary layouts retain readable ordinary and multiline names with or
     },
     { id: "production", name: "Compare production deployment reports", status: "Done", seconds: 4 },
   ];
-  for (const gutter of [false, true]) {
-    const cells = new Map();
-    const table = createTaskTable({
-      cell: (value, { row, columnId }) => {
-        if (columnId === "name") cells.get(row.id).push(value);
-        return value;
-      },
-    });
-    table.setRows(rows);
-    if (gutter) table.setSelection({ rowIndex: 1, focused: true });
-    for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
-      for (const row of rows) cells.set(row.id, []);
-      table.setColumns(taskColumnLayout(width).columns);
-      const lines = table.render(width);
-      for (const row of rows) {
-        const segments = cells.get(row.id);
-        const primaryWidth = visibleWidth(segments[0]) - 2; // Cell padding, not gutter.
-        assert.ok(primaryWidth >= (width >= 48 ? 29 : 27), `readable at ${width}`);
-        assert.equal(
-          segments.map(segment => segment.trim()).join(" "),
-          row.name.replace(/\s+/g, " "),
-          "wrapping retains full primary values for comparison",
-        );
-      }
+  const cells = new Map();
+  const table = createTaskTable({
+    cell: (value, { row, columnId }) => {
+      if (columnId === "name") cells.get(row.id).push(value);
+      return value;
+    },
+  });
+  table.setRows(rows);
+
+  for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
+    for (const row of rows) cells.set(row.id, []);
+    table.setColumns(taskColumnLayout(width).columns);
+    table.render(width);
+    for (const row of rows) {
+      const segments = cells.get(row.id);
+      const primaryWidth = visibleWidth(segments[0]) - 2; // Cell padding, not gutter.
+      assert.ok(primaryWidth >= (width >= 48 ? 29 : 27), `readable at ${width}`);
       assert.equal(
-        lines.some(line => line.startsWith("→ ")),
-        gutter,
+        segments.map(segment => segment.trim()).join(" "),
+        row.name.replace(/\s+/g, " "),
+        "wrapping retains full primary values for comparison",
       );
     }
   }
@@ -431,404 +427,110 @@ test("packed widget uses replaced Pi host themes on invalidation and row updates
   assert.equal(redraws, 2);
 });
 
-test("picker scrolls whole responsive rows with full-dataset widths and an honest position", () => {
+function pickerFixture(t, overrides = {}, rows = screenTasks()) {
   initTheme("dark", false);
-  const rows = Array.from("ABCDEFGH", letter => ({
-    id: letter,
-    name: letter.repeat(30),
-    status: "ok",
-    seconds: 1,
-  }));
+  const previous = getKeybindings();
+  setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, overrides));
+  t.after(() => setKeybindings(previous));
   const results = [];
+  let redraws = 0;
   const picker = createTaskPicker(
-    { terminal: { columns: 84, rows: 14 }, requestRender() {} },
+    { requestRender: () => redraws++ },
     () => plainTheme,
-    new KeybindingsManager(TUI_KEYBINDINGS),
     row => results.push(row),
     rows,
   );
-  const output = () => picker.render().map(stripTerminalSequences);
-  const assertRows = (expected, selected) => {
-    const lines = output();
-    assert.ok(lines.length <= 12);
-    const noticeLines = taskColumnLayout(currentWidth).hiddenLabels.length ? 1 : 0;
-    const body = lines.slice(2, -2 - noticeLines).join("\n");
-    for (const row of rows)
-      assert.equal(
-        body.split(row.id).length - 1,
-        expected.includes(row) ? 30 : 0,
-        `all or none of ${row.id} at width ${currentWidth}`,
-      );
-    assert.match(body, new RegExp(`→.*${selected.id}`));
-    assert.match(lines.join("\n"), new RegExp(`\\(${rows.indexOf(selected) + 1}/8\\)`));
-  };
-  let currentWidth = 80;
-  assertRows(rows.slice(0, 7), rows[0]);
-  for (let i = 0; i < 7; i++) picker.handleInput("\x1b[B");
-  assertRows(rows.slice(1), rows[7]);
-  for (const width of [48, 40, 39, 20, 80]) {
-    currentWidth = width;
-    picker.prepareViewport(width + 4, 14);
-    const noticeLines = taskColumnLayout(width).hiddenLabels.length ? 1 : 0;
-    const body = output()
-      .slice(2, -2 - noticeLines)
-      .join("\n");
-    assert.ok(output().every(line => visibleWidth(line) <= width));
-    assert.equal(body.split("H").length - 1, 30, "selected row stays whole through resize");
-    assert.match(body, /→.*H/);
-  }
-  picker.handleInput("\r");
-  assert.deepEqual(results, [rows[7]]);
-});
+  const output = (width = 80) => picker.render(width).map(stripTerminalSequences).join("\n");
+  return { picker, results, output, redraws: () => redraws };
+}
 
-test("picker changes display columns only when its inset-adjusted column layout changes", t => {
-  initTheme("dark", false);
-  const table = createTaskTable();
-  const installed = [];
-  const setColumns = table.setColumns.bind(table);
-  t.mock.method(table, "setColumns", columns => {
-    installed.push(columns);
-    setColumns(columns);
-  });
-  const picker = createTaskPicker(
-    { terminal: { columns: 84, rows: 14 }, requestRender() {} },
-    () => plainTheme,
-    new KeybindingsManager(TUI_KEYBINDINGS),
-    undefined,
-    screenTasks(),
-    () => true,
-    table,
-  );
-  assert.deepEqual(installed, [taskColumnLayout(80).columns]);
-  picker.prepareViewport(104, 16);
-  picker.updateRows(screenTasks());
-  assert.equal(installed.length, 1, "same-layout refits do not reinstall columns");
-  let previous = taskColumnLayout(80);
-  for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
-    const before = installed.length;
-    picker.prepareViewport(width + 4, 14);
-    const layout = taskColumnLayout(width);
-    assert.equal(installed.at(-1), layout.columns);
-    assert.equal(installed.length, before + (layout === previous ? 0 : 1));
-    previous = layout;
-    const output = picker.render().map(stripTerminalSequences).join("\n");
-    const header = picker.render().map(stripTerminalSequences)[2];
-    assert.equal(/\bStatus\b/.test(header), !layout.hiddenLabels.includes("Status"));
-    assert.equal(/\bTime\b/.test(header), !layout.hiddenLabels.includes("Time"));
-    assert.equal(output.includes("Hidden:"), layout.hiddenLabels.length > 0);
-    if (layout.hiddenLabels.length)
-      assert.match(
-        output,
-        new RegExp(`Hidden: ${layout.hiddenLabels.join(" · ")} · widen to show`),
-      );
-  }
-});
-
-test("picker preserves identity across scrolling, sort, resize and completes once", () => {
-  initTheme("dark", false);
-  const bindings = new KeybindingsManager(TUI_KEYBINDINGS, {
-    "tui.select.up": "ctrl+u",
+test("picker uses globally configured keys and matching hints without stealing sorting conflicts", t => {
+  const { picker, output, results } = pickerFixture(t, {
     "tui.select.down": "s",
     "tui.select.confirm": "ctrl+y",
-    "tui.select.cancel": "ctrl+x",
-    "tui.select.pageDown": "ctrl+d",
-    "tui.select.pageUp": "ctrl+b",
+    "tui.select.cancel": ["ctrl+x", "ctrl+c"],
   });
-  const rows = screenTasks();
-  const results = [];
-  const picker = createTaskPicker(
-    { terminal: { columns: 80, rows: 14 }, requestRender() {} },
-    () => plainTheme,
-    bindings,
-    row => results.push(row),
-    rows,
-  );
-  const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
-  assert.match(plain(), /→.*Task 01/);
-  picker.handleInput("s"); // Configured navigation outranks local sort.
-  assert.match(plain(), /task order/);
-  assert.match(plain(), /→.*Task 02/);
-  picker.handleInput("\x04");
-  assert.match(plain(), /→.*Task 08/);
-  picker.handleInput("\x15"); // Cross back by one logical row.
-  assert.match(plain(), /→.*Task 07/);
-  assert.equal(results.length, 0);
-  for (const [w, h] of [
-    [200, 30],
-    [80, 14],
-    [60, 12],
-    [20, 8],
-    [9, 8],
-    [80, 2],
-  ]) {
-    picker.prepareViewport(w, h);
-    assert.ok(
-      picker.render(w).every(line => visibleWidth(line) <= Math.min(100, Math.max(1, w - 4))),
-    );
-    assert.ok(picker.render(w).length <= Math.max(1, h - 2));
-  }
-  picker.handleInput("\x19");
-  assert.equal(results.length, 0, "hidden target cannot activate");
-  picker.prepareViewport(80, 14);
-  picker.focused = false;
-  assert.match(plain(), /•.*Task 07/);
-  picker.handleInput("\x19");
-  assert.equal(results.length, 0);
-  picker.focused = true;
-  picker.handleInput("\x19");
+  assert.match(output(), /ctrl\+x\/ctrl\+c close/);
+  assert.match(output(), /ctrl\+y choose/);
+  assert.match(output(), /s next/);
+  assert.doesNotMatch(output(), /sort descending/);
+  picker.handleInput("s");
+  assert.match(output(), /task order/);
   picker.handleInput("\x19");
   picker.handleInput("\x18");
-  assert.deepEqual(results, [rows[6]]);
-  const final = picker.render(76);
-  picker.dispose();
-  picker.prepareViewport(20, 2);
-  picker.invalidate();
-  picker.updateRows([]);
-  assert.deepEqual(picker.render(76), final);
+  picker.handleInput("\x19");
+  assert.deepEqual(results, [screenTasks()[1]]);
 });
 
-test("picker reconciles refresh/removal, sorts full definitions and navigation does not refit", () => {
-  initTheme("dark", false);
-  const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
-  let navigating = false;
-  const rows = screenTasks().map(row => ({
-    ...row,
-    get name() {
-      assert.equal(navigating, false, "navigation reuses full-dataset layout");
-      return row.name;
-    },
-  }));
-  const table = createTaskTable();
-  const results = [];
-  const picker = createTaskPicker(
-    { terminal: { columns: 80, rows: 14 }, requestRender() {} },
-    () => plainTheme,
-    bindings,
-    row => results.push(row),
-    rows,
-    () => true,
-    table,
+test("picker omits hints for unbound actions and singleton navigation", t => {
+  const { output } = pickerFixture(
+    t,
+    { "tui.select.confirm": [], "tui.select.cancel": [] },
+    screenTasks().slice(0, 1),
   );
-  const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
-  navigating = true;
+  assert.equal(output().split("\n").at(-2), "");
+});
+
+test("picker preserves task identity through sorting, refresh and width-only resizing", t => {
+  const rows = screenTasks();
+  const { picker, results, output, redraws } = pickerFixture(t, {}, rows);
   picker.handleInput("\x1b[B");
-  assert.match(plain(), /→.*Task 02/);
-  picker.handleInput("\x1b[6~");
-  assert.match(plain(), /→.*Task 08/);
-  assert.match(plain(), /Multiline task detail/);
-  picker.handleInput("\x1b[5~");
-  assert.match(plain(), /→.*Task 02/);
-  navigating = false;
   picker.handleInput("s");
-  picker.handleInput("s");
-  assert.match(plain(), /task descending/);
-  assert.match(plain(), /→.*Task 02/);
-  picker.prepareViewport(40, 14);
-  picker.handleInput("s");
-  picker.handleInput("s");
-  assert.match(plain(), /time descending/);
-  assert.doesNotMatch(picker.render().map(stripTerminalSequences)[2], /\bTime\b/);
-  assert.match(plain(), /→.*Task 02/);
-  const replacement = rows.map(row => ({ ...row, name: row.name + " refreshed" }));
-  picker.updateRows(replacement);
-  assert.match(plain(), /→.*Task 02 refreshed/);
-  picker.updateRows(replacement.filter(row => row.id !== rows[1].id));
-  assert.doesNotMatch(plain(), /→/);
+  assert.match(output(), /task descending/);
+  const refreshed = rows.map(row => ({ ...row, name: row.name + " refreshed" }));
+  picker.updateRows(refreshed);
+  for (const width of [80, 60, 80]) {
+    const lines = picker.render(width);
+    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    assert.match(lines.map(stripTerminalSequences).join("\n"), /Task 02 refreshed/);
+    assert.ok(lines.length < 15, "fixed five-row picker stays compact");
+  }
   picker.handleInput("\r");
-  assert.equal(results.length, 0);
-  picker.updateRows([]);
-  assert.match(plain(), /No tasks/);
-  assert.match(plain(), /\(0\/0\)/);
-  assert.doesNotMatch(plain(), /choose/);
-  picker.updateRows(rows);
-  assert.doesNotMatch(plain(), /→/);
-  picker.handleInput("\r");
-  assert.equal(results.length, 0);
+  assert.deepEqual(results, [refreshed[1]]);
+  assert.ok(redraws() >= 3);
+});
+
+test("picker delegates focus and navigation and closes only once on cancellation or disposal", t => {
+  const { picker, results, output } = pickerFixture(t);
+  picker.focused = false;
+  assert.equal(output().split("\n").at(-2), "", "unfocused input has no actionable hints");
   picker.handleInput("\x1b[B");
-  assert.match(plain(), /→/);
+  picker.handleInput("\r");
+  assert.deepEqual(results, []);
+  picker.focused = true;
+  picker.handleInput("\r");
   picker.handleInput("\x1b");
+  assert.deepEqual(results, [screenTasks()[0]]);
+
+  const canceled = pickerFixture(t);
+  canceled.picker.handleInput("\x1b");
+  canceled.picker.handleInput("\r");
+  assert.deepEqual(canceled.results, [undefined]);
+  const disposed = pickerFixture(t);
+  disposed.picker.dispose();
+  disposed.picker.handleInput("\r");
+  disposed.picker.updateRows([]);
+  assert.deepEqual(disposed.results, []);
+});
+
+test("picker renders single-line tasks, statuses, and empty state with usable cancellation", t => {
+  const { picker, output, results } = pickerFixture(t);
+  assert.ok(screenTasks().every(row => !row.name.includes("\n")));
+  assert.match(output(), /Running/);
+  assert.match(output(), /Queued/);
+  assert.match(output(), /Done/);
+  picker.updateRows([]);
+  const empty = output();
+  assert.doesNotMatch(empty, /choose|previous|next|page up|page down|sort descending/);
+  assert.match(empty, /close/);
   picker.handleInput("\r");
+  assert.deepEqual(results, []);
+  picker.handleInput("\x1b");
   assert.deepEqual(results, [undefined]);
 });
 
-test("picker blocks unavailable, missing-action and oversized targets, then recovers", () => {
-  initTheme("dark", false);
-  const bindings = new KeybindingsManager(TUI_KEYBINDINGS);
-  const rows = [{ id: "tall", name: "line\n".repeat(20), status: "Running", seconds: 0 }];
-  const results = [];
-  let available = false;
-  const picker = createTaskPicker(
-    { terminal: { columns: 80, rows: 14 }, requestRender() {} },
-    () => plainTheme,
-    bindings,
-    row => results.push(row),
-    rows,
-    () => available,
-  );
-  picker.handleInput("\r");
-  assert.equal(results.length, 0);
-  picker.prepareViewport(80, 60);
-  picker.handleInput("\r");
-  assert.equal(results.length, 0);
-  available = true;
-  picker.invalidate();
-  picker.handleInput("\r");
-  assert.deepEqual(results, [rows[0]]);
-  const passive = createTaskPicker(
-    { terminal: { columns: 80, rows: 60 }, requestRender() {} },
-    () => plainTheme,
-    bindings,
-    undefined,
-    rows,
-  );
-  assert.doesNotMatch(passive.render(76).join("\n"), /choose/);
-  passive.handleInput("\r");
-});
-
-test("inspection reserves full default and multiple cancel hints before secondary actions", async () => {
-  initTheme("dark", false);
-  for (const keys of [undefined, ["escape", "ctrl+x", "ctrl+c"]]) {
-    const bindings = new KeybindingsManager(
-      TUI_KEYBINDINGS,
-      keys ? { "tui.select.cancel": keys } : {},
-    );
-    const close = `${bindings.getKeys("tui.select.cancel").join("/")} close`;
-    let component;
-    let viewport;
-    const pending = registration(screenExample).commands.get("table-screen")("", {
-      mode: "tui",
-      ui: {
-        theme: plainTheme,
-        notify: () => {},
-        custom: (factory, options) =>
-          new Promise(resolve => {
-            viewport = options.overlayOptions.visible;
-            component = factory(
-              { terminal: { columns: 80, rows: 14 }, requestRender: () => {} },
-              plainTheme,
-              bindings,
-              resolve,
-            );
-          }),
-      },
-    });
-    for (const width of [visibleWidth(close), visibleWidth(close) + 2, 60, 80, 120]) {
-      viewport(width + 4, 14);
-      const lines = component.render(width).map(stripTerminalSequences);
-      assert.ok(lines.at(-2).startsWith(close), `full close instruction at ${width}`);
-      assert.ok(lines.every(line => visibleWidth(line) <= width));
-      if (width <= visibleWidth(close) + 2) assert.equal(lines.at(-2), close);
-    }
-    component.handleInput("\x1b");
-    await pending;
-  }
-});
-
-test("picker refreshes unselected rows and recovers from narrow or unknown geometry", () => {
-  initTheme("dark", false);
-  const rows = screenTasks();
-  const results = [];
-  let redraws = 0;
-  let theme = plainTheme;
-  const picker = createTaskPicker(
-    {
-      terminal: { columns: 80, rows: 14 },
-      requestRender() {
-        redraws++;
-      },
-    },
-    () => theme,
-    new KeybindingsManager(TUI_KEYBINDINGS),
-    row => results.push(row),
-    rows,
-  );
-  const plain = () => picker.render(76).map(stripTerminalSequences).join("\n");
-  const updated = rows.map((row, index) =>
-    index === 1 ? { ...row, name: "Updated second task" } : row,
-  );
-  picker.updateRows(updated); // Selected ID, object and index are unchanged.
-  assert.equal(redraws, 1);
-  assert.match(plain(), /Updated second task/);
-  assert.match(plain(), /→.*Task 01/);
-  picker.handleInput("\x1b[5~"); // Scrolling upward clamps without changing the target.
-  assert.match(plain(), /→.*Task 01/);
-  picker.prepareViewport(9, 14);
-  picker.handleInput("\r");
-  assert.equal(results.length, 0, "too-narrow target cannot activate even with enough height");
-  picker.prepareViewport(80, undefined);
-  assert.match(plain(), /host height unavailable/);
-  picker.handleInput("\r");
-  assert.equal(results.length, 0);
-  picker.prepareViewport(80, 14);
-  theme = {
-    style: value => `\x1b[32m${value}\x1b[39m`,
-    fg: (_role, value) => `\x1b[32m${value}\x1b[39m`,
-  };
-  picker.invalidate();
-  assert.ok(picker.render(76).some(line => line.includes("\x1b[32m")));
-  picker.focused = false;
-  assert.match(plain(), /•.*Task 01/);
-  theme = plainTheme;
-  picker.invalidate();
-  assert.ok(picker.render(76).every(line => !line.includes("\x1b[32m")));
-  picker.focused = true;
-  picker.handleInput("\r");
-  assert.deepEqual(results, [rows[0]], "recovery preserves the original target");
-});
-
-test("picker budgets the hidden-column notice and prioritizes configured close controls at small heights", () => {
-  initTheme("dark", false);
-  const rows = screenTasks().slice(0, 4);
-  const results = [];
-  const bindings = new KeybindingsManager(TUI_KEYBINDINGS, {
-    "tui.select.cancel": ["ctrl+x", "ctrl+c"],
-  });
-  const picker = createTaskPicker(
-    { terminal: { columns: 84, rows: 10 }, requestRender() {} },
-    () => plainTheme,
-    bindings,
-    row => results.push(row),
-    rows,
-  );
-  const lines = () => picker.render().map(stripTerminalSequences);
-  assert.doesNotMatch(lines().join("\n"), /Hidden:/);
-  assert.match(lines().join("\n"), /Task 03/);
-  picker.handleInput("\x1b[B"); // Task 02 remains selected through all geometry changes.
-  picker.prepareViewport(44, 10);
-  assert.match(lines().join("\n"), /Hidden: Time · widen to show/);
-  assert.match(lines().join("\n"), /→.*Task 02/);
-  assert.doesNotMatch(
-    lines().join("\n"),
-    /Task 03/,
-    "the hidden-column notice costs a real row-budget line",
-  );
-  assert.equal(lines().length, 8);
-  for (const height of [8, 7, 6, 4]) {
-    picker.prepareViewport(44, height);
-    assert.ok(lines().length <= height - 2);
-    assert.ok(lines().every(line => visibleWidth(line) <= 40));
-    assert.ok(lines().some(line => line.startsWith("ctrl+x/ctrl+c close")));
-    if (height < 8) assert.doesNotMatch(lines().join("\n"), /Hidden:/);
-    picker.handleInput("\r");
-    assert.equal(results.length, 0, "non-fitting target cannot be confirmed");
-  }
-  picker.prepareViewport(13, 10);
-  assert.ok(lines().every(line => visibleWidth(line) <= 9));
-  picker.handleInput("\r");
-  assert.equal(results.length, 0);
-  picker.prepareViewport(43, 10);
-  assert.match(lines().join("\n"), /Hidden: Status · Time · widen to show/);
-  assert.match(lines().join("\n"), /→.*Task 02/);
-  picker.prepareViewport(84, 10);
-  assert.doesNotMatch(lines().join("\n"), /Hidden:/);
-  assert.match(lines().join("\n"), /→.*Task 02/);
-  assert.match(lines().join("\n"), /Task 03/);
-  picker.handleInput("\x18");
-  assert.deepEqual(results, [undefined], "configured cancellation still closes");
-});
-
-test("picker command distinguishes chosen task from cancellation and reopens fresh", async () => {
-  initTheme("dark", false);
+test("picker command distinguishes chosen task from cancellation and reopens fresh", async t => {
+  pickerFixture(t);
   const open = registration(screenExample).commands.get("table-screen");
   let component;
   let completions = 0;
@@ -840,16 +542,11 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
       notify: message => notifications.push(message),
       custom: factory =>
         new Promise(resolve => {
-          component = factory(
-            { terminal: { columns: 80, rows: 14 }, requestRender() {} },
-            plainTheme,
-            new KeybindingsManager(TUI_KEYBINDINGS),
-            result => {
-              completions++;
-              component.dispose();
-              resolve(result);
-            },
-          );
+          component = factory({ requestRender() {} }, plainTheme, getKeybindings(), result => {
+            completions++;
+            component.dispose();
+            resolve(result);
+          });
         }),
     },
   };
@@ -860,7 +557,6 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
   await first;
   assert.deepEqual(notifications, ["Chose Task 02"]);
   const second = open("", ctx);
-  assert.match(component.render(76).map(stripTerminalSequences).join("\n"), /→.*Task 01/);
   component.handleInput("\x1b");
   component.handleInput("\r");
   await second;

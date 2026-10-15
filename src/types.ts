@@ -52,49 +52,6 @@ export interface CellContext<Row> {
   /** Zero-based table row index in the table's current rows. */
   rowIndex: number;
   columnId: string;
-  selected: boolean;
-  selectionFocused: boolean;
-}
-
-/** Fresh descriptor snapshot; row retains its original reference, not a deep clone. */
-export interface SelectedRow<Row> {
-  readonly id: string;
-  readonly row: Row;
-  /** Zero-based dataset row index in the full current ordered/filtered dataset. */
-  readonly rowIndex: number;
-}
-
-export interface RowSelectionChange<Row> {
-  readonly previous: SelectedRow<Row> | null;
-  readonly current: SelectedRow<Row> | null;
-  readonly reason: "navigation" | "programmatic" | "rows";
-}
-
-export interface RowSelectionOptions<Row> {
-  /** Order and IDs are snapshotted; domain row references are retained. */
-  rows: readonly Row[];
-  /** Pure synchronous accessor returning stable, unique, nonempty string IDs. */
-  getRowId: (row: Row) => string;
-  /**
-   * Synchronous after commit; exceptions propagate without rollback.
-   * Must not synchronously mutate this controller. Descriptors are fresh snapshots;
-   * replace row objects and call setRows for updates (in-place mutation emits nothing).
-   */
-  onSelectionChange?: (event: RowSelectionChange<Row>) => void;
-}
-
-/** Visual selection for the table's current rows, independent of controller identity. */
-export interface TableSelectionPresentation {
-  /** Zero-based table row index; out-of-range indices select nothing. */
-  rowIndex: number | null;
-  focused: boolean;
-}
-
-export interface SelectionMarkerContext<Row> {
-  row: Row;
-  /** Zero-based table row index in the table's current rows. */
-  rowIndex: number;
-  focused: boolean;
 }
 
 /**
@@ -105,7 +62,6 @@ export interface SelectionMarkerContext<Row> {
  * no full SGR resets are added.
  */
 export interface TableTheme<Row> {
-  selectionMarker?: (text: string, context: SelectionMarkerContext<Row>) => string;
   header?: (text: string, columnId: string) => string;
   border?: (text: string) => string;
   cell?: (text: string, context: CellContext<Row>) => string;
@@ -128,8 +84,6 @@ export interface TableOptions<Row> {
   /** Zero-row message, default "No rows"; empty normalized text suppresses it. */
   emptyText?: string;
   theme?: TableTheme<Row>;
-  /** Reserves a two-terminal-cell gutter, including when no row is selected. */
-  selection?: TableSelectionPresentation;
   /** Whole-row vertical viewport; sizing always uses every supplied row. */
   window?: TableWindow;
 }

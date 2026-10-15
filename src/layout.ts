@@ -21,10 +21,6 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
       }
     }
   }
-  const index = options.selection?.rowIndex;
-  if (index !== undefined && index !== null && (!Number.isSafeInteger(index) || index < 0)) {
-    throw new RangeError("Table selection rowIndex must be a nonnegative safe integer or null.");
-  }
   const padding = options.padding ?? 1;
   if (!Number.isSafeInteger(padding) || padding < 0) {
     throw new RangeError("Table padding must be a nonnegative safe integer.");

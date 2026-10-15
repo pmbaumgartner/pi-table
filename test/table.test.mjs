@@ -281,150 +281,6 @@ test("rendering refreshes through setters, theme and explicit invalidation", () 
   assert.equal(table.render(2).length, 1);
 });
 
-test("selection gutter marks only the first wrapped line and styles selected fillers", () => {
-  const contexts = [];
-  const markers = [];
-  const rows = [
-    { a: "abcd", b: "x" },
-    { a: "z", b: "y" },
-  ];
-  const options = {
-    columns: [
-      { id: "a", header: "A", width: 2, value: row => row.a },
-      { id: "b", header: "B", width: 1, value: row => row.b },
-    ],
-    rows,
-    padding: 0,
-    border: "ascii",
-    showRowSeparators: true,
-    selection: { rowIndex: 0, focused: true },
-    theme: {
-      cell: (text, context) => {
-        contexts.push({ text, ...context });
-        return text;
-      },
-      selectionMarker: (text, context) => {
-        markers.push(context);
-        return text;
-      },
-    },
-  };
-  const table = new Table(options);
-  const lines = table.render(8);
-  assert.deepEqual(lines, [
-    "  +--+-+",
-    "  |A |B|",
-    "  +--+-+",
-    "> |ab|x|",
-    "  |cd| |",
-    "  +--+-+",
-    "  |z |y|",
-    "  +--+-+",
-  ]);
-  assert.deepEqual(table.getWindow(8), { start: 0, end: 2, total: 2, status: "ready" });
-  assert.deepEqual(markers, [{ row: rows[0], rowIndex: 0, focused: true }]);
-  assert.equal(contexts.length, 6);
-  assert.ok(contexts.slice(0, 4).every(c => c.selected && c.selectionFocused));
-  assert.equal(contexts[3].text, " ");
-  assert.ok(contexts.slice(4).every(c => !c.selected && !c.selectionFocused));
-  assert.ok(contexts.slice(0, 4).every(c => c.row === rows[0] && c.rowIndex === 0));
-  assert.ok(contexts.slice(4).every(c => c.row === rows[1] && c.rowIndex === 1));
-  table.setSelection({ rowIndex: 0, focused: false });
-  assert.equal(table.render(8)[3], "* |ab|x|");
-
-  contexts.length = 0;
-  markers.length = 0;
-  table.setOptions({ ...options, showHeader: false });
-  assert.deepEqual(table.render(8), [lines[0], ...lines.slice(3)]);
-  assert.deepEqual(table.getWindow(8), { start: 0, end: 2, total: 2, status: "ready" });
-  assert.deepEqual(markers, [{ row: rows[0], rowIndex: 0, focused: true }]);
-  assert.ok(contexts.slice(0, 4).every(c => c.row === rows[0] && c.rowIndex === 0 && c.selected));
-  assert.ok(contexts.slice(4).every(c => c.row === rows[1] && c.rowIndex === 1 && !c.selected));
-});
-
-test("selection is copied, invalid replacements are atomic, and focus/theme invalidates cache", () => {
-  let calls = 0;
-  let color = 31;
-  const selection = { rowIndex: 0, focused: true };
-  const options = {
-    columns: [
-      {
-        id: "a",
-        header: "",
-        value: row => {
-          calls++;
-          return row;
-        },
-      },
-    ],
-    rows: ["abc"],
-    padding: 0,
-    showHeader: false,
-    selection,
-    theme: { selectionMarker: text => `\x1b[${color}m${text}\x1b[39m` },
-  };
-  const table = new Table(options);
-  selection.rowIndex = null;
-  assert.deepEqual(table.render(5), ["\x1b[31m→ \x1b[39mabc"]);
-  for (const rowIndex of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
-    assert.throws(() => table.setSelection({ rowIndex, focused: true }), RangeError);
-    assert.throws(
-      () => table.setOptions({ ...options, selection: { rowIndex, focused: true } }),
-      RangeError,
-    );
-    assert.deepEqual(table.render(5), ["\x1b[31m→ \x1b[39mabc"]);
-  }
-  assert.equal(calls, 1);
-  const next = { rowIndex: 0, focused: false };
-  table.setSelection(next);
-  next.focused = true;
-  assert.deepEqual(table.render(5), ["\x1b[31m• \x1b[39mabc"]);
-  color = 32;
-  table.invalidate();
-  assert.deepEqual(table.render(5), ["\x1b[32m• \x1b[39mabc"]);
-  table.setTheme({});
-  assert.deepEqual(table.render(5), ["• abc"]);
-  table.setSelection(undefined);
-  assert.deepEqual(table.render(5), ["abc"]);
-  table.setOptions({ ...options, selection: next });
-  next.rowIndex = null;
-  assert.ok(table.render(5)[0].includes("→ "));
-  const { selection: omitted, ...passive } = options;
-  table.setOptions(passive);
-  assert.deepEqual(table.render(5), ["abc"]);
-});
-
-test("selection reserves width for null and out-of-range indices, empty content and diagnostics", () => {
-  const table = new Table({
-    columns: [{ id: "a", header: "H", value: row => row }],
-    rows: ["abcd"],
-    padding: 0,
-    showHeader: false,
-    selection: { rowIndex: null, focused: true },
-  });
-  assert.deepEqual(table.render(4), ["  ab", "  cd"]);
-  assert.deepEqual(table.getWindow(4), { start: 0, end: 1, total: 1, status: "ready" });
-  table.setSelection({ rowIndex: Number.MAX_SAFE_INTEGER, focused: true });
-  assert.deepEqual(table.render(4), ["  ab", "  cd"]);
-  table.setRows([]);
-  assert.deepEqual(table.render(9), ["  No rows"]);
-  table.setOptions({
-    columns: [{ id: "a", header: "", value: row => row, width: 12 }],
-    rows: ["x"],
-    padding: 0,
-    selection: { rowIndex: 0, focused: true },
-  });
-  assert.deepEqual(table.render(13), ["Needs widt..."]);
-  for (const width of [1, 2, 3, 13]) {
-    assert.ok(table.render(width).every(line => visibleWidth(line) <= width));
-    assert.equal(table.getWindow(width).status, "too-narrow");
-  }
-  assert.deepEqual(table.render(0), []);
-  assert.equal(table.getWindow(0).status, "hidden");
-  table.setColumns([]);
-  assert.deepEqual(table.render(20), []);
-});
-
 test("window bounds clamp to dataset rows and metadata is defensive", () => {
   const table = new Table({
     columns: [{ id: "x", header: "", value: row => row }],
@@ -498,10 +354,9 @@ test("keepVisible scrolls minimally in both directions and never clips oversized
   }
 });
 
-test("offscreen rows determine stable widths and window/selection changes reuse accessors", () => {
+test("offscreen rows determine stable widths and window changes reuse accessors", () => {
   let calls = 0;
   const contexts = [];
-  const markers = [];
   const rows = ["a", "bb", "longest"];
   const table = new Table({
     columns: [
@@ -517,34 +372,25 @@ test("offscreen rows determine stable widths and window/selection changes reuse 
     rows,
     padding: 0,
     showHeader: false,
-    selection: { rowIndex: 1, focused: true },
     window: { offset: 0, maxHeight: 1 },
     theme: {
       cell: (text, context) => {
         contexts.push(context);
         return text;
       },
-      selectionMarker: (text, context) => {
-        markers.push(context);
-        return text;
-      },
     },
   });
-  assert.deepEqual(table.render(12), ["  a      "]);
+  assert.deepEqual(table.render(12), ["a      "]);
   assert.equal(calls, 3);
   contexts.length = 0;
   table.setWindow({ offset: 1, maxHeight: 1 });
-  assert.deepEqual(table.render(12), ["→ bb     "]);
+  assert.deepEqual(table.render(12), ["bb     "]);
   assert.deepEqual(
-    contexts.map(c => [c.row, c.rowIndex, c.selected]),
-    [[rows[1], 1, true]],
+    contexts.map(c => [c.row, c.rowIndex]),
+    [[rows[1], 1]],
   );
-  assert.deepEqual(markers, [{ row: rows[1], rowIndex: 1, focused: true }]);
-  table.setSelection({ rowIndex: 2, focused: false });
-  assert.deepEqual(table.render(12), ["  bb     "]);
   table.setWindow({ offset: 2, maxHeight: 1 });
-  assert.deepEqual(table.render(12), ["• longest"]);
-  assert.deepEqual(markers.at(-1), { row: rows[2], rowIndex: 2, focused: false });
+  assert.deepEqual(table.render(12), ["longest"]);
   assert.equal(calls, 3);
 });
 
