@@ -69,18 +69,11 @@ export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
     overflow: "ellipsis",
   },
 ];
-/** Extension-owned reading width; pass available component width after any insets. */
-export const taskReadingWidth = 100;
-export function taskViewportWidth(availableWidth: number): number {
-  return Math.min(availableWidth, taskReadingWidth);
-}
-
 /** Shared task-table example; the core still enforces every supplied minimum. */
 export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table<Task> {
   return new Table<Task>({
     theme: typeof theme === "function" ? taskTheme(theme) : (theme ?? {}),
     columns: taskColumnDefinitions,
-    expand: true,
     rows: liveTasks(0),
   });
 }
@@ -88,8 +81,7 @@ export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table
 /** Mount this view, but keep updating rows on the underlying Table. */
 export function taskTableView(table: Table<Task>, theme?: () => Theme): Component {
   return {
-    render: availableWidth => {
-      const width = taskViewportWidth(availableWidth);
+    render: width => {
       const lines = table.render(width);
       const hidden = table.measure(width).hiddenColumns;
       const notice = hidden.length

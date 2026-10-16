@@ -14,13 +14,7 @@ import {
   type TUI,
 } from "@earendil-works/pi-tui";
 import { SelectTable, sortRows } from "@local/pi-table";
-import {
-  taskColumnDefinitions,
-  taskReadingWidth,
-  taskTheme,
-  taskViewportWidth,
-  type Task,
-} from "./task-table.js";
+import { taskColumnDefinitions, taskTheme, type Task } from "./task-table.js";
 
 export function screenTasks(): Task[] {
   return Array.from({ length: 24 }, (_, index) => ({
@@ -56,7 +50,6 @@ export function createTaskPicker(
   const table = new SelectTable<Task>({
     columns: columns(),
     rows: sortRows(rows, taskColumnDefinitions, { columnId: "name", direction: "ascending" }),
-    expand: true,
     maxVisible: 5,
     getRowId: row => row.id,
     theme: taskTheme(theme),
@@ -110,8 +103,7 @@ export function createTaskPicker(
       }
     },
     updateRows,
-    render(availableWidth: number) {
-      const width = taskViewportWidth(availableWidth);
+    render(width: number) {
       if (width <= 0) return [];
       const contentWidth = Math.max(0, width - 1);
       if ((tui.terminal?.rows ?? 20) < 14) {
@@ -240,7 +232,7 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         {
           overlay: true,
           overlayOptions: {
-            width: taskReadingWidth,
+            width: 100,
             margin: { top: 1, bottom: 1, left: 2, right: 2 },
             anchor: "center",
           },

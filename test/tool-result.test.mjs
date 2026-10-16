@@ -72,9 +72,9 @@ test("short and empty results have no false omission or shortening notices in ei
       { action: "list", todos: [{ id: 1, text: "Ship it", done: false }] },
       expanded,
     );
-    for (const width of [80, 60]) {
+    for (const width of [80, 60, 200]) {
       const output = plain(small, width);
-      assert.match(output, /Ship it.*Open/);
+      assert.match(output, /Ship it Open/);
       assert.doesNotMatch(output, /more lines|omitted|shortened/);
       assert.equal(small.render(width).length, 3);
     }

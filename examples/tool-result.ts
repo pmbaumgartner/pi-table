@@ -63,7 +63,6 @@ export function todoResultView(
   const table = new Table<Todo>({
     rows,
     columns,
-    expand: true,
     emptyText: "No todos",
     theme: {
       header: text => theme.style(text, { bold: true }),

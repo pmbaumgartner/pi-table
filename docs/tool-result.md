@@ -51,7 +51,8 @@ width, not a row count. Small and empty results have no omission/shortening foot
 Expanded using Pi's tools-expand binding (default Ctrl+O): **all rows and full
 values of visible columns**, including multiline text and long IDs, with wrapping rather than ellipsis
 or whitespace flattening. There is no separate detail command or editor dialog.
-Both views cap reading width at 100 terminal cells. At 80 and 60 cells all three
+Both views use content-sized columns to keep short values adjacent, with a
+100-terminal-cell reading-width cap for long values. At 80 and 60 cells all three
 columns are visible; the five-cell `State` header fits without truncation.
 State describes each todo (`Open` or `Done`); result state describes the tool
 result (`Failed`, `Updating` or `Done`). A `Done` result need not contain only

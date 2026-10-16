@@ -97,17 +97,13 @@ test("task minimum layouts retain full wrapped names", () => {
   }
 });
 
-test("task view caps reading width without capping the underlying Table", () => {
-  const table = createTaskTable();
-  const view = taskTableView(table);
-  const capped = view.render(100);
-  assert.deepEqual(view.render(200), capped);
-  assert.ok(capped.every(line => visibleWidth(line) <= 100));
-  assert.match(capped.join("\n"), /Build\s+Running\s+0s/);
-  assert.ok(
-    table.render(200).some(line => visibleWidth(line) === 200),
-    "core expand remains consumer-controlled",
-  );
+test("task view keeps status adjacent at normal and wide terminal widths", () => {
+  const view = taskTableView(createTaskTable());
+  for (const width of [80, 200]) {
+    const lines = view.render(width).map(stripTerminalSequences);
+    assert.match(lines[1], /^Build {3} Running/);
+    assert.deepEqual(lines, view.render(80).map(stripTerminalSequences));
+  }
   checkResponsive(view, /Build/);
 });
 
@@ -400,6 +396,15 @@ function pickerFixture(t, overrides = {}, rows = screenTasks(), terminal = { row
   const output = (width = 80) => picker.render(width).map(stripTerminalSequences).join("\n");
   return { picker, results, output, redraws: () => redraws };
 }
+
+test("picker keeps status adjacent at normal and wide terminal widths", t => {
+  const { picker } = pickerFixture(t);
+  for (const width of [80, 84, 200]) {
+    const lines = picker.render(width).map(stripTerminalSequences);
+    const row = lines.find(line => line.includes("Task 01"));
+    assert.match(row, /Task 01 {2}Running/);
+  }
+});
 
 test("picker uses globally configured keys and matching hints without stealing sorting conflicts", t => {
   const { picker, output, results } = pickerFixture(t, {
