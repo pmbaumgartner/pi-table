@@ -4,9 +4,9 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { allocateWidths, requiredWidth, validateOptions } from "./layout.js";
+import { allocateWidths, requiredWidth, selectColumns, validateOptions } from "./layout.js";
 import { normalizeCellText } from "./cell-text.js";
-import type { TableOptions, TableWindowInfo } from "./types.js";
+import type { TableMeasurement, TableOptions, TableWindowInfo } from "./types.js";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -26,10 +26,12 @@ function ellipsize(text: string, width: number): string {
 
 /** Prepare full-dataset sizing once; style and emit only the requested row window. */
 export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
+  let hiddenColumns: TableMeasurement["hiddenColumns"] = [];
   const unavailable =
     (status: TableWindowInfo["status"], lines: string[]) => (presentation: TableOptions<Row>) => ({
       lines: presentation.window && lines.length > presentation.window.maxHeight ? [] : lines,
       window: { start: 0, end: 0, total: options.rows.length, status },
+      hiddenColumns,
     });
   if (!Number.isSafeInteger(width) || width < 0) {
     throw new RangeError("Table render width must be a nonnegative safe integer.");
@@ -60,13 +62,16 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
             bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"],
             up: "┴",
           };
-  const borderOverhead = glyphs ? options.columns.length + 1 : 0;
-  const required = requiredWidth(options.columns, padding, !!glyphs);
+  const selection = selectColumns(options.columns, width, padding, !!glyphs);
+  const columns = selection.columns;
+  hiddenColumns = selection.hiddenColumns;
+  const borderOverhead = glyphs ? columns.length + 1 : 0;
+  const required = requiredWidth(columns, padding, !!glyphs);
   if (required > BigInt(width)) {
     return unavailable("too-narrow", [ellipsize(`Needs width ${required}`, width)]);
   }
 
-  const natural = options.columns.map(() => 1);
+  const natural = columns.map(() => 1);
   const measure = (values: readonly string[]): string[][] =>
     values.map((value, i) => {
       const lines = value.split("\n");
@@ -75,14 +80,12 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     });
   const header =
     options.showHeader !== false
-      ? measure(options.columns.map(c => normalizeCellText(c.header)))
+      ? measure(columns.map(c => normalizeCellText(c.header)))
       : undefined;
   const rows: string[][][] = [];
   for (const row of options.rows)
-    rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
-  const paddingOverhead = Number(
-    required - requiredWidth(options.columns, 0) - BigInt(borderOverhead),
-  );
+    rows.push(measure(columns.map(c => normalizeCellText(c.value(row)))));
+  const paddingOverhead = Number(required - requiredWidth(columns, 0) - BigInt(borderOverhead));
   const contentBudget = width - paddingOverhead - borderOverhead;
   const message =
     options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
@@ -91,9 +94,9 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     (maximum, line) => Math.max(maximum, visibleWidth(line)),
     0,
   );
-  const spanOverhead = paddingOverhead + (glyphs ? options.columns.length - 1 : 0);
+  const spanOverhead = paddingOverhead + (glyphs ? columns.length - 1 : 0);
   const widths = allocateWidths(
-    options.columns,
+    columns,
     natural,
     contentBudget,
     options.expand ?? false,
@@ -105,7 +108,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   const wrap = (row: readonly string[][]) =>
     row.map((lines, i) =>
       lines.flatMap(line =>
-        options.columns[i]!.overflow === "ellipsis"
+        columns[i]!.overflow === "ellipsis"
           ? [ellipsize(line, widths[i]!)]
           : wrapLine(line, widths[i]!),
       ),
@@ -119,7 +122,9 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   const overhead = headerHeight + (glyphs ? 2 + (header && rows.length ? 1 : 0) : 0);
   const separator = options.showRowSeparators ? 1 : 0;
 
-  return (options: TableOptions<Row>): { lines: string[]; window: TableWindowInfo } => {
+  return (
+    options: TableOptions<Row>,
+  ): { lines: string[]; window: TableWindowInfo } & TableMeasurement => {
     let start = Math.min(options.window?.offset ?? 0, Math.max(0, rows.length - 1));
     const budget = options.window ? Math.max(0, options.window.maxHeight - overhead) : Infinity;
     const target = options.window?.keepVisible;
@@ -143,7 +148,8 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       end++;
     }
     const window: TableWindowInfo = { start, end, total: rows.length, status: "ready" };
-    if (options.window && overhead > options.window.maxHeight) return { lines: [], window };
+    if (options.window && overhead > options.window.maxHeight)
+      return { lines: [], window, hiddenColumns };
 
     const styleBorder = (text: string): string =>
       text && options.theme?.border ? options.theme.border(text) : text;
@@ -181,12 +187,12 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
                 const contentWidth = widths[columnIndex]!;
                 const text = sliceByColumn(cell[lineIndex] ?? "", 0, contentWidth, true);
                 const extra = contentWidth - visibleWidth(text);
-                const align = options.columns[columnIndex]!.align;
+                const align = columns[columnIndex]!.align;
                 const left =
                   align === "right" ? extra : align === "center" ? Math.floor(extra / 2) : 0;
                 const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
                 const segment = edge + aligned + edge;
-                const columnId = options.columns[columnIndex]!.id;
+                const columnId = columns[columnIndex]!.id;
                 const styled = styleCell(segment, columnId);
                 return styled ?? segment;
               })
@@ -233,6 +239,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     return {
       lines: options.window && lines.length > options.window.maxHeight ? [] : lines,
       window,
+      hiddenColumns,
     };
   };
 }

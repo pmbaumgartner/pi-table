@@ -17,6 +17,9 @@ export interface RowSortOptions {
 interface ColumnDefinition<Row> {
   id: string;
   header: string;
+  /** Finite importance, default 0. Lower drops first; ties drop rightmost first.
+   * The first highest-priority column is primary and is never dropped. */
+  priority?: number;
   /** Pure synchronous accessor; external dependency changes require invalidation. */
   value: (row: Row) => CellValue;
   /** Pure synchronous row comparator for sortRows; Table ignores this metadata. */
@@ -86,6 +89,12 @@ export interface TableOptions<Row> {
   theme?: TableTheme<Row>;
   /** Whole-row vertical viewport; sizing always uses every supplied row. */
   window?: TableWindow;
+}
+
+/** Responsive metadata at the exact width passed to render; no disclosure line is added. */
+export interface TableMeasurement {
+  /** Hidden columns in definition order, with their original header text. */
+  hiddenColumns: { id: string; header: string }[];
 }
 
 export interface TableWindow {

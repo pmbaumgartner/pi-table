@@ -15,13 +15,11 @@ import {
 import { SelectTable, sortRows } from "@local/pi-table";
 import {
   taskColumnDefinitions,
-  taskColumnLayout,
   taskReadingWidth,
   taskTheme,
   taskViewportWidth,
   type Task,
 } from "./task-table.js";
-import { hiddenColumnNotice } from "./hidden-columns.js";
 
 export function screenTasks(): Task[] {
   return Array.from({ length: 24 }, (_, index) => ({
@@ -42,14 +40,13 @@ export function createTaskPicker(
   let closed = false;
   let rows = initialRows;
   let descending = false;
-  let currentLayout = taskColumnLayout(80);
   const finish = (task: Task | undefined) => {
     if (closed) return;
     closed = true;
     done(task);
   };
   const table = new SelectTable<Task>({
-    columns: currentLayout.columns,
+    columns: taskColumnDefinitions,
     rows,
     expand: true,
     maxVisible: 5,
@@ -98,11 +95,6 @@ export function createTaskPicker(
     render(availableWidth: number) {
       const width = taskViewportWidth(availableWidth);
       if (width <= 0) return [];
-      const layout = taskColumnLayout(width);
-      if (layout !== currentLayout) {
-        table.setColumns(layout.columns);
-        currentLayout = layout;
-      }
       const state = table.getNavigationState();
       const controls: string[] = [];
       const hint = (action: (typeof selectActions)[number], label: string) => {
@@ -123,7 +115,10 @@ export function createTaskPicker(
       for (const control of controls.slice(1)) {
         if (visibleWidth(`${footer}  ${control}`) <= width) footer += `  ${control}`;
       }
-      const notice = hiddenColumnNotice(layout.hiddenLabels);
+      const hidden = table.measure(width).hiddenColumns;
+      const notice = hidden.length
+        ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
+        : undefined;
       return [
         ...boundary.render(width),
         truncateToWidth(

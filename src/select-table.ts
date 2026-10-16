@@ -184,6 +184,14 @@ export class SelectTable<Row> implements Component {
     }
   }
 
+  /** Uses the same two-cell selection gutter as render. */
+  measure(width: number) {
+    if (!Number.isSafeInteger(width) || width < 0) {
+      throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
+    }
+    return this.table.measure(Math.max(0, width - 2));
+  }
+
   render(width: number): string[] {
     if (!Number.isSafeInteger(width) || width < 0) {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");

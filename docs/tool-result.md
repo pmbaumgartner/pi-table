@@ -49,7 +49,7 @@ The count is the exact number of remaining rendered table lines at the current
 width, not a row count. Small and empty results have no omission/shortening footer.
 
 Expanded using Pi's tools-expand binding (default Ctrl+O): **all rows and full
-values**, including multiline text and long IDs, with wrapping rather than ellipsis
+values of visible columns**, including multiline text and long IDs, with wrapping rather than ellipsis
 or whitespace flattening. There is no separate detail command or editor dialog.
 Both views cap reading width at 100 terminal cells. At 80 and 60 cells all three
 columns are visible; the five-cell `State` header fits without truncation.
@@ -57,12 +57,13 @@ State describes each todo (`Open` or `Done`); result state describes the tool
 result (`Failed`, `Updating` or `Done`). A `Done` result need not contain only
 completed todos.
 
-Only the collapsed preview hides secondary columns at narrow widths: below 40
-cells it hides State; below 28 it hides ID too. A separate muted line says
+Both views hide secondary columns only when their minima no longer fit: below
+12 cells State disappears; below 6 ID disappears too. Todo text has highest
+priority, then ID, then State. A separate muted line says
 `Hidden: State · widen to show` or `Hidden: ID · State · widen to show`.
 Widening restores fields and removes the notice. Very narrow widths truncate
-notices too. Expansion keeps all columns; below the table's 12-cell minimum,
-it shows the core `Needs width 12` fallback (clipped as necessary): widen to read.
+notices too. Expansion removes the preview line cap, not the width constraint;
+widen to recover hidden fields.
 
 Partial snapshots are labeled Updating and can be expanded immediately. Failed
 results show supplied failure text in either mode; absent structured details use
@@ -77,22 +78,17 @@ internals. It adapts the shipped todo details (`action`, `todos`, optional
 `error`) and validates that shape. If adopting another domain tool, change the
 name and details adapter together. Rendering does no IO and never mutates domain rows.
 A new component is built for each partial/final callback, avoiding stale rows
-and error state. The extension-owned `todoColumnLayout(width)` recipe returns stable
-`{ columns, hiddenLabels }` column layouts at the effective preview width (available width
-capped at 100). Hidden labels are `[]` at 40 and above, `["State"]` below 40,
-and `["ID", "State"]` below 28. The selected column layout supplies both the Table columns
-and the field-specific hidden-column notice, with no separate breakpoint
-predicate; growing restores the full fields and suppresses the notice.
-The unbordered full/ID-and-text/text-only column layouts reserve 11/5/0 terminal cells for fixed
-fields and column gaps, with no selection gutter. At 40/28, text retains 29/23 terminal cells
-before wrapping, enough to compare ordinary action/object prefixes. Text-only
-aims for 20 terminal cells too; below 20 terminal cells of available component width it is a degraded preview. The
-one-terminal-cell core text minimum fits any positive available width. Expand to read long/multiline values beyond the preview cap. Use the renderer's supplied
+and error state. Columns declare their priorities and Table selects the visible
+subset from their minimum widths at the supplied render width. The extension
+uses `table.measure(width).hiddenColumns` to build its own hidden-header notice;
+the core adds no disclosure line. No column replacement is needed when resizing,
+so same-width rendering retains Table's cache.
+The unbordered full/ID-and-text/text-only layouts reserve 11/5/0 terminal cells
+for fixed fields and column gaps, with no selection gutter. Todo text has a
+one-cell minimum and wraps at any positive available width. Expand to read
+long/multiline values beyond the preview cap. Use the renderer's supplied
 component width, already reduced by Pi host tool-shell insets, not terminal width;
 do not subtract those insets again.
-Only a column layout change calls `setColumns`, preserving same-width layout caching.
-Like the task example, this small local recipe keeps rendering and the hidden-column notice
-consistent without a core API or shared task/todo breakpoint framework.
 `invalidate()`
 clears Table's cached themed cells; styling callbacks read the injected current
 Theme. The Pi host retains its default tool shell and call renderer.

@@ -30,6 +30,9 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
     if (ids.has(column.id)) throw new RangeError(`Column "${column.id}" id must be unique.`);
     ids.add(column.id);
     const context = `Column "${column.id}"`;
+    if (!Number.isFinite(column.priority ?? 0)) {
+      throw new RangeError(`${context} priority must be finite.`);
+    }
     if (column.width !== undefined) {
       positive(column.width, `${context} width`);
       if (
@@ -63,6 +66,32 @@ export function requiredWidth<Row>(
     ? count * 2n * BigInt(padding) + count + 1n
     : BigInt(Math.max(0, columns.length - 1)) * BigInt(padding);
   return columns.reduce((sum, c) => sum + BigInt(c.width ?? c.minWidth ?? 1), overhead);
+}
+
+/** Preserve display order while dropping the least important columns, rightmost on ties. */
+export function selectColumns<Row>(
+  columns: readonly TableColumn<Row>[],
+  width: number,
+  padding: number,
+  bordered: boolean,
+): { columns: readonly TableColumn<Row>[]; hiddenColumns: { id: string; header: string }[] } {
+  const ranked = columns.map((column, index) => ({ column, index }));
+  ranked.sort((a, b) => {
+    const left = a.column.priority ?? 0;
+    const right = b.column.priority ?? 0;
+    return left === right ? b.index - a.index : left < right ? -1 : 1;
+  });
+  const hidden = new Set<string>();
+  let selected = columns;
+  for (const { column } of ranked) {
+    if (selected.length <= 1 || requiredWidth(selected, padding, bordered) <= BigInt(width)) break;
+    hidden.add(column.id);
+    selected = selected.filter(c => c.id !== column.id);
+  }
+  return {
+    columns: selected,
+    hiddenColumns: columns.filter(c => hidden.has(c.id)).map(({ id, header }) => ({ id, header })),
+  };
 }
 
 // Exact binary weights avoid overflow and underflow for extreme finite grow values.

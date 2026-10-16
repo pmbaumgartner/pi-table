@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Table, SelectTable } from "../dist/index.js";
+
+const columns = [
+  { id: "a", header: "A", width: 3, priority: 1, value: () => "aaa" },
+  { id: "b", header: "B", minWidth: 4, priority: 10, value: () => "bbbb" },
+  { id: "c", header: "C", width: 2, priority: -1, value: () => "cc" },
+];
+const hidden = (table, width) => table.measure(width).hiddenColumns.map(c => c.id);
+
+test("priority drops and restores columns at exact minima including gaps", () => {
+  const table = new Table({ columns, rows: [null], padding: 2 });
+  for (const [width, ids, line] of [
+    [13, [], "aaa  bbbb  cc"],
+    [12, ["c"], "aaa  bbbb"],
+    [9, ["c"], "aaa  bbbb"],
+    [8, ["a", "c"], "bbbb"],
+    [4, ["a", "c"], "bbbb"],
+    [9, ["c"], "aaa  bbbb"],
+    [13, [], "aaa  bbbb  cc"],
+  ]) {
+    assert.deepEqual(hidden(table, width), ids);
+    assert.equal(table.render(width)[1], line);
+  }
+  const info = table.measure(8);
+  assert.deepEqual(info.hiddenColumns, [
+    { id: "a", header: "A" },
+    { id: "c", header: "C" },
+  ]);
+  info.hiddenColumns[0].header = "corrupted";
+  info.hiddenColumns.push({ id: "b", header: "bad" });
+  assert.deepEqual(hidden(table, 8), ["a", "c"]);
+  assert.equal(table.measure(8).hiddenColumns[0].header, "A");
+  assert.equal(table.getWindow(3).status, "too-narrow");
+  assert.deepEqual(table.render(3), ["..."]);
+});
+
+test("equal priorities drop rightmost first and keep the first primary", () => {
+  const table = new Table({ columns: columns.map(({ priority, ...c }) => c), rows: [] });
+  assert.deepEqual(hidden(table, 11), []);
+  assert.deepEqual(hidden(table, 10), ["c"]);
+  assert.deepEqual(hidden(table, 8), ["c"]);
+  assert.deepEqual(hidden(table, 7), ["b", "c"]);
+  assert.equal(table.getWindow(2).status, "too-narrow");
+  assert.deepEqual(hidden(table, 2), ["b", "c"]);
+});
+
+test("responsive metadata refreshes after column replacement and shares render caching", () => {
+  let calls = 0;
+  const table = new Table({
+    columns: columns.map(c => ({
+      ...c,
+      value: () => {
+        calls++;
+        return c.id;
+      },
+    })),
+    rows: [null],
+  });
+  assert.deepEqual(hidden(table, 4), ["a", "c"]);
+  assert.equal(calls, 1, "hidden accessors are not evaluated");
+  table.render(4);
+  assert.equal(calls, 1, "measure and render share the width-specific cache");
+  table.setColumns(columns.map(c => ({ ...c, priority: c.id === "a" ? 20 : 0 })));
+  assert.deepEqual(hidden(table, 4), ["b", "c"]);
+  assert.equal(table.render(4)[1], "aaa");
+  assert.throws(
+    () => table.setColumns([{ ...columns[0], priority: Infinity }]),
+    /priority must be finite/,
+  );
+  assert.deepEqual(hidden(table, 4), ["b", "c"]);
+});
+
+test("border padding is recomputed after each column drop", () => {
+  const table = new Table({ columns, rows: [null], padding: 1, border: "ascii" });
+  assert.deepEqual(hidden(table, 19), []);
+  assert.deepEqual(hidden(table, 18), ["c"]);
+  assert.deepEqual(hidden(table, 14), ["c"]);
+  assert.deepEqual(hidden(table, 13), ["a", "c"]);
+  assert.deepEqual(table.render(8), ["+------+", "| B    |", "+------+", "| bbbb |", "+------+"]);
+  assert.equal(table.getWindow(7).status, "too-narrow");
+});
+
+test("selector measurement uses the render gutter and keeps selection across resizing", () => {
+  const identity = text => text;
+  const table = new SelectTable({
+    columns,
+    rows: [{ id: "row" }],
+    getRowId: row => row.id,
+    maxVisible: 1,
+    selectTheme: {
+      selectedPrefix: identity,
+      selectedText: identity,
+      description: identity,
+      scrollInfo: identity,
+      noMatch: identity,
+    },
+  });
+  assert.deepEqual(hidden(table, 13), []);
+  assert.deepEqual(hidden(table, 12), ["c"]);
+  assert.deepEqual(hidden(table, 10), ["c"]);
+  assert.deepEqual(hidden(table, 9), ["a", "c"]);
+  assert.equal(table.render(8)[1], "→ bbbb");
+  assert.equal(table.getSelected().id, "row");
+  assert.deepEqual(hidden(table, 13), []);
+  assert.equal(table.render(13)[1], "→ aaa bbbb cc");
+});

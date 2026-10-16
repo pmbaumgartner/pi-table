@@ -1,6 +1,5 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import { hiddenColumnNotice } from "./hidden-columns.js";
 import type { TableColumn, TableTheme } from "@local/pi-table";
 import { Table } from "@local/pi-table";
 
@@ -50,8 +49,16 @@ export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
     value: row => row.name,
     compare: (a, b) => a.name.localeCompare(b.name),
     minWidth: 8,
+    priority: 2,
   },
-  { id: "status", header: "Status", value: row => row.status, width: 7, overflow: "ellipsis" },
+  {
+    id: "status",
+    header: "Status",
+    value: row => row.status,
+    width: 7,
+    priority: 1,
+    overflow: "ellipsis",
+  },
   {
     id: "time",
     header: "Time",
@@ -62,29 +69,10 @@ export const taskColumnDefinitions: readonly TableColumn<Task>[] = [
     overflow: "ellipsis",
   },
 ];
-type TaskColumnLayout = {
-  readonly columns: readonly TableColumn<Task>[];
-  readonly hiddenLabels: readonly string[];
-};
-const fullLayout: TaskColumnLayout = { columns: taskColumnDefinitions, hiddenLabels: [] };
-const nameStatusLayout: TaskColumnLayout = {
-  columns: taskColumnDefinitions.slice(0, 2),
-  hiddenLabels: ["Time"],
-};
-const nameOnlyLayout: TaskColumnLayout = {
-  columns: taskColumnDefinitions.slice(0, 1),
-  hiddenLabels: ["Status", "Time"],
-};
-
 /** Extension-owned reading width; pass available component width after any insets. */
 export const taskReadingWidth = 100;
 export function taskViewportWidth(availableWidth: number): number {
   return Math.min(availableWidth, taskReadingWidth);
-}
-
-/** Readable names: 33 terminal cells with all fields, 30 with status (including picker gutter). */
-export function taskColumnLayout(width: number): TaskColumnLayout {
-  return width >= 48 ? fullLayout : width >= 40 ? nameStatusLayout : nameOnlyLayout;
 }
 
 /** Shared task-table example; the core still enforces every supplied minimum. */
@@ -99,18 +87,14 @@ export function createTaskTable(theme?: TableTheme<Task> | (() => Theme)): Table
 
 /** Mount this view, but keep updating rows on the underlying Table. */
 export function taskTableView(table: Table<Task>, theme?: () => Theme): Component {
-  let current: TaskColumnLayout | undefined;
   return {
     render: availableWidth => {
       const width = taskViewportWidth(availableWidth);
-      const next = taskColumnLayout(width);
-      // Only a breakpoint crossing changes columns; retain same-width caching.
-      if (next !== current) {
-        table.setColumns(next.columns);
-        current = next;
-      }
       const lines = table.render(width);
-      const notice = hiddenColumnNotice(next.hiddenLabels);
+      const hidden = table.measure(width).hiddenColumns;
+      const notice = hidden.length
+        ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
+        : undefined;
       if (notice && width > 0)
         lines.push(truncateToWidth(theme ? theme().fg("muted", notice) : notice, width));
       return lines;

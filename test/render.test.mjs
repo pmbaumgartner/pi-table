@@ -38,7 +38,7 @@ test("headers can be hidden and horizontal padding configured", () => {
   assert.deepEqual(table.render(8), ["A      2"]);
   const padded = new Table({ columns, rows: [], emptyText: "", padding: 2 });
   assert.deepEqual(padded.render(10), ["Name     N"]);
-  assert.deepEqual(padded.render(9), ["Needs ..."]);
+  assert.deepEqual(padded.render(9), ["Name "]);
   assert.deepEqual(
     new Table({
       columns: [{ id: "a", header: "H", width: 1, value: row => row }],
@@ -94,7 +94,7 @@ test("zero, false and nullish cells retain literal value semantics", () => {
 test("narrow layouts return a bounded notice and width zero returns no lines", () => {
   const table = new Table({ columns, rows: [{ name: "too long", count: 1000 }] });
   assert.deepEqual(table.render(0), []);
-  assert.deepEqual(table.render(8), ["Needs..."]);
+  assert.deepEqual(table.render(8), ["Name ", "to..."]);
   assert.deepEqual(table.render(1), ["."]);
   assert.deepEqual(table.render(9), ["Name    N", "to... ..."]);
   const required21 = new Table({
@@ -562,8 +562,8 @@ test("border overhead is required and all narrow styled states remain bounded", 
     },
     { id: "b", header: "B", minWidth: 2, value: r => r },
   ];
-  assert.deepEqual(new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(6), [
-    "Nee...",
+  assert.deepEqual(new Table({ columns, rows: ["x"], border: "ascii", padding: 0 }).render(3), [
+    "...",
   ]);
   assert.equal(calls, 0);
   assert.equal(

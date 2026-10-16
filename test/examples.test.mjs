@@ -25,7 +25,7 @@ const {
   createTaskPicker,
   screenTasks,
 } = await jiti.import("../examples/custom-screen.ts");
-const { taskTheme, createTaskTable, taskTableView, taskColumnLayout } = await jiti.import(
+const { taskTheme, createTaskTable, taskTableView } = await jiti.import(
   "../examples/task-table.ts",
 );
 const plainTheme = { style: text => text, fg: (_color, text) => text };
@@ -34,7 +34,7 @@ const text = component => component.render(80).map(stripTerminalSequences).join(
 function checkResponsive(component, primary) {
   // Cross both boundaries down and back; headers must recover with the rows.
   for (const width of [
-    200, 80, 60, 49, 48, 47, 41, 40, 39, 20, 9, 7, 0, 39, 40, 41, 47, 48, 49, 200,
+    200, 80, 60, 23, 22, 21, 20, 19, 18, 17, 16, 15, 9, 7, 0, 15, 16, 17, 20, 21, 22, 200,
   ]) {
     const lines = component.render(width);
     assert.ok(
@@ -49,52 +49,29 @@ function checkResponsive(component, primary) {
         .map(stripTerminalSequences)
         .find(line => /\bTask\b/.test(line) && !/inspection/.test(line));
       assert.ok(header);
-      assert.equal(/\bStatus\b/.test(header), width >= 40);
-      assert.equal(/\bTime\b/.test(header), width >= 48);
+      assert.equal(/\bStatus\b/.test(header), width >= 16);
+      assert.equal(/\bTime\b/.test(header), width >= 21);
     } else if (width === 0) assert.deepEqual(lines, []);
     else assert.match(plain, /^Need\.\.\./m);
   }
 }
 
-test("task column layouts describe omitted fields and restore stable columns on growth", () => {
-  const full = taskColumnLayout(80);
+test("task priorities disclose omitted fields and restore on growth", () => {
   const view = taskTableView(createTaskTable());
   for (const [width, hidden] of [
-    [100, []],
-    [49, []],
-    [48, []],
-    [47, ["Time"]],
-    [41, ["Time"]],
-    [40, ["Time"]],
-    [39, ["Status", "Time"]],
-    [20, ["Status", "Time"]],
-    [39, ["Status", "Time"]],
-    [40, ["Time"]],
-    [41, ["Time"]],
-    [47, ["Time"]],
-    [48, []],
-    [49, []],
+    [22, []],
+    [21, []],
+    [20, ["Time"]],
+    [16, ["Time"]],
+    [15, ["Status", "Time"]],
+    [16, ["Time"]],
+    [21, []],
   ]) {
-    const layout = taskColumnLayout(width);
-    assert.deepEqual(layout.hiddenLabels, hidden);
+    const lines = view.render(width).map(stripTerminalSequences);
+    assert.equal(/Running/.test(lines.join("\n")), !hidden.includes("Status"));
+    assert.equal(/0s/.test(lines.join("\n")), !hidden.includes("Time"));
     assert.deepEqual(
-      full.columns.filter(column => !layout.columns.includes(column)).map(column => column.header),
-      hidden,
-    );
-    assert.equal(
-      taskColumnLayout(width >= 48 ? 120 : width >= 40 ? 44 : 30),
-      layout,
-      "same column layout retains its identity",
-    );
-    const output = view.render(width).map(stripTerminalSequences).join("\n");
-    assert.equal(/Running/.test(output), !hidden.includes("Status"));
-    assert.equal(/0s/.test(output), !hidden.includes("Time"));
-    const notice = view
-      .render(width)
-      .map(stripTerminalSequences)
-      .filter(line => line.startsWith("Hidden:"));
-    assert.deepEqual(
-      notice,
+      lines.filter(line => line.startsWith("Hidden:")),
       hidden.length
         ? [
             stripTerminalSequences(
@@ -104,43 +81,19 @@ test("task column layouts describe omitted fields and restore stable columns on 
         : [],
     );
   }
-  assert.equal(taskColumnLayout(100), full, "growth restores the original column layout");
 });
 
-test("task boundary layouts retain readable ordinary and multiline names", () => {
-  const rows = [
-    { id: "build", name: "Build terminal table", status: "Running", seconds: 12 },
-    {
-      id: "staging",
-      name: "Compare staging deployment reports\nCheck database migration",
-      status: "Queued",
-      seconds: 123456,
-    },
-    { id: "production", name: "Compare production deployment reports", status: "Done", seconds: 4 },
-  ];
-  const cells = new Map();
-  const table = createTaskTable({
-    cell: (value, { row, columnId }) => {
-      if (columnId === "name") cells.get(row.id).push(value);
-      return value;
-    },
-  });
-  table.setRows(rows);
-
-  for (const width of [49, 48, 47, 41, 40, 39, 40, 41, 47, 48, 49]) {
-    for (const row of rows) cells.set(row.id, []);
-    table.setColumns(taskColumnLayout(width).columns);
-    table.render(width);
-    for (const row of rows) {
-      const segments = cells.get(row.id);
-      const primaryWidth = visibleWidth(segments[0]); // Unbordered cells have no edge padding.
-      assert.ok(primaryWidth >= (width >= 48 ? 29 : 27), `readable at ${width}`);
-      assert.equal(
-        segments.map(segment => segment.trim()).join(" "),
-        row.name.replace(/\s+/g, " "),
-        "wrapping retains full primary values for comparison",
-      );
-    }
+test("task minimum layouts retain full wrapped names", () => {
+  const table = createTaskTable();
+  table.setRows([
+    { id: "build", name: "Build terminal table\nCheck migration", status: "Running", seconds: 12 },
+  ]);
+  for (const width of [21, 20, 16, 15, 8, 16, 21]) {
+    const lines = table.render(width);
+    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    const output = lines.slice(1).join(" ").replace(/\s+/g, " ");
+    assert.match(output, /Build/);
+    assert.match(output, /Check/);
   }
 });
 
@@ -562,4 +515,19 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
   await second;
   assert.equal(completions, 2);
   assert.deepEqual(notifications, ["Chose Task 02"]);
+});
+
+test("picker responsive minima include its selection gutter", t => {
+  const { picker } = pickerFixture(t);
+  for (const width of [24, 23, 22, 18, 17, 18, 23]) {
+    const lines = picker.render(width).map(stripTerminalSequences);
+    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    const header = lines.find(line => /Task\s+Status/.test(line)) ?? "";
+    assert.equal(/Status/.test(header), width >= 18);
+    assert.equal(/Time/.test(header), width >= 23);
+    assert.equal(
+      lines.some(line => line.startsWith("Hidden:")),
+      width < 23,
+    );
+  }
 });

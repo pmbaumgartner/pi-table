@@ -17,7 +17,6 @@ setKeybindings(new KeybindingsManager(bindings));
 const {
   default: extension,
   todoResultView,
-  todoColumnLayout,
   previewLineLimit,
 } = await createJiti(import.meta.url).import("../examples/tool-result.ts");
 const theme = { fg: (_token, text) => text };
@@ -98,26 +97,20 @@ test("collapsed responsive columns disclose hidden fields and restore on growth"
     action: "list",
     todos: [{ id: 42, text: "Review staging deployment", done: true }],
   });
-  const full = todoColumnLayout(60);
   for (const [width, hidden] of [
-    [40, []],
-    [39, ["State"]],
-    [28, ["State"]],
-    [27, ["ID", "State"]],
-    [28, ["State"]],
-    [40, []],
+    [13, []],
+    [12, []],
+    [11, ["State"]],
+    [6, ["State"]],
+    [5, ["ID", "State"]],
+    [6, ["State"]],
+    [12, []],
   ]) {
-    const layout = todoColumnLayout(width);
-    assert.deepEqual(layout.hiddenLabels, hidden);
-    assert.deepEqual(
-      full.columns.filter(column => !layout.columns.includes(column)).map(column => column.header),
-      hidden,
-    );
     const lines = plainLines(component, width);
     assert.equal(/ID/.test(lines[1]), !hidden.includes("ID"));
     assert.equal(/State/.test(lines[1]), !hidden.includes("State"));
     assert.deepEqual(
-      lines.filter(line => line.startsWith("Hidden:")),
+      lines.filter(line => line.startsWith("Hidden:") || line === "Hi..." || line === "Hid..."),
       hidden.length
         ? [
             stripTerminalSequences(

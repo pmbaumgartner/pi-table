@@ -4,6 +4,7 @@ import { prepareTable } from "./render.js";
 import type {
   TableColumn,
   TableOptions,
+  TableMeasurement,
   TableTheme,
   TableWindow,
   TableWindowInfo,
@@ -13,7 +14,7 @@ import type {
 export class Table<Row> implements Component {
   private options: TableOptions<Row>;
   private prepared: { width: number; render: ReturnType<typeof prepareTable<Row>> } | undefined;
-  private cache: { lines: string[]; window: TableWindowInfo } | undefined;
+  private cache: ({ lines: string[]; window: TableWindowInfo } & TableMeasurement) | undefined;
 
   constructor(options: TableOptions<Row>) {
     validateOptions(options);
@@ -40,6 +41,11 @@ export class Table<Row> implements Component {
 
   /** Honest half-open bounds of the complete rows rendered at this width. */
   getWindow = (width: number): TableWindowInfo => ({ ...this.layout(width).window });
+
+  /** Responsive metadata shares render's width-specific layout cache. */
+  measure = (width: number): TableMeasurement => ({
+    hiddenColumns: this.layout(width).hiddenColumns.map(column => ({ ...column })),
+  });
 
   setWindow(window: TableWindow | undefined): void {
     const { window: previous, ...options } = this.options;

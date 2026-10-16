@@ -6,7 +6,6 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { Table, type TableColumn } from "@local/pi-table";
-import { hiddenColumnNotice } from "./hidden-columns.js";
 
 // Adapter for the installed Pi examples/extensions/todo.ts list result contract.
 // No tool execution, result rewriting, or automatic library registration.
@@ -32,8 +31,15 @@ function detailsOf(value: unknown): Details | undefined {
 }
 
 const columns: readonly TableColumn<Todo>[] = [
-  { id: "id", header: "ID", value: row => row.id, width: 4, overflow: "wrap" },
-  { id: "text", header: "Todo", value: row => row.text, minWidth: 1, overflow: "wrap" },
+  { id: "id", header: "ID", value: row => row.id, width: 4, priority: 1, overflow: "wrap" },
+  {
+    id: "text",
+    header: "Todo",
+    value: row => row.text,
+    minWidth: 1,
+    priority: 2,
+    overflow: "wrap",
+  },
   {
     id: "done",
     header: "State",
@@ -42,25 +48,6 @@ const columns: readonly TableColumn<Todo>[] = [
     overflow: "wrap",
   },
 ];
-type TodoColumnLayout = {
-  readonly columns: readonly TableColumn<Todo>[];
-  readonly hiddenLabels: readonly string[];
-};
-const fullLayout: TodoColumnLayout = { columns, hiddenLabels: [] };
-const idTextLayout: TodoColumnLayout = {
-  columns: columns.slice(0, 2),
-  hiddenLabels: ["State"],
-};
-const textOnlyLayout: TodoColumnLayout = {
-  columns: columns.slice(1, 2),
-  hiddenLabels: ["ID", "State"],
-};
-
-/** Readable collapsed preview: 29 text cells with all fields, 23 with ID. */
-export function todoColumnLayout(width: number): TodoColumnLayout {
-  return width >= 40 ? fullLayout : width >= 28 ? idTextLayout : textOnlyLayout;
-}
-
 /** Pure view: capped collapsed lines, complete wrapped expansion, no mutations or IO. */
 export function todoResultView(
   d: Details | undefined,
@@ -83,7 +70,6 @@ export function todoResultView(
       cell: text => theme.fg("toolOutput", text),
     },
   });
-  let currentLayout = fullLayout;
   return {
     invalidate: () => table.invalidate(),
     render: available => {
@@ -116,17 +102,14 @@ export function todoResultView(
           lines.push(moreLines(errorLines.length - previewLineLimit));
       }
       if (d) {
-        const columnLayout = expanded ? fullLayout : todoColumnLayout(width);
-        // Only breakpoint crossings change columns; retain the Table layout cache.
-        if (columnLayout !== currentLayout) {
-          table.setColumns(columnLayout.columns);
-          currentLayout = columnLayout;
-        }
         const tableLines = table.render(width);
         // Keep the header plus bounded physical lines, even for one long todo.
         const limit = 1 + previewLineLimit;
         lines.push(...(expanded ? tableLines : tableLines.slice(0, limit)));
-        const notice = hiddenColumnNotice(columnLayout.hiddenLabels);
+        const hidden = table.measure(width).hiddenColumns;
+        const notice = hidden.length
+          ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
+          : undefined;
         if (notice) lines.push(line(theme.fg("muted", notice)));
         if (!expanded && tableLines.length > limit)
           lines.push(moreLines(tableLines.length - limit));

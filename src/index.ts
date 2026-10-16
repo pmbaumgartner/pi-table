@@ -12,6 +12,7 @@ export type {
   CellValue,
   TableColumn,
   TableOptions,
+  TableMeasurement,
   TableWindow,
   TableWindowInfo,
   TableTheme,
