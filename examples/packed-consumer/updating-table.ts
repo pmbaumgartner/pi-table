@@ -46,8 +46,8 @@ export default function updatingTable(pi: ExtensionAPI): void {
           rows: [{ step, status: "Updated" }],
           border: "rounded",
           theme: {
-            header: text => ctx.ui.theme.fg("accent", text),
-            border: text => ctx.ui.theme.fg("muted", text),
+            header: text => ctx.ui.theme.style(text, { bold: true }),
+            border: text => ctx.ui.theme.fg("border", text),
           },
         });
         requestRender = () => tui.requestRender();

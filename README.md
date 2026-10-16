@@ -49,7 +49,10 @@ export default function (pi: ExtensionAPI) {
             { id: "seconds", header: "Time", value: row => row.seconds, align: "right" },
           ],
           rows: [{ name: "Build", seconds: 3 }],
-          theme: { header: text => ctx.ui.theme.style(text, { bold: true }) },
+          theme: {
+            header: text => ctx.ui.theme.style(text, { bold: true }),
+            border: text => ctx.ui.theme.fg("border", text),
+          },
         });
         // In your data-update handler:
         // table.setRows([{ name: "Build", seconds: 4 }]);
@@ -86,6 +89,10 @@ export default function (pi: ExtensionAPI) {
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return;
       const chosen = await ctx.ui.custom<Task | undefined>((tui, _theme, _keys, done) => {
+        const tableTheme = {
+          header: (text: string) => ctx.ui.theme.style(text, { bold: true }),
+          border: (text: string) => ctx.ui.theme.fg("border", text),
+        };
         const picker = new SelectTable<Task>({
           columns: [{ id: "name", header: "Task", value: row => row.name }],
           rows: [
@@ -94,6 +101,7 @@ export default function (pi: ExtensionAPI) {
           ],
           getRowId: row => row.id,
           maxVisible: 5,
+          theme: tableTheme,
           selectTheme: getSelectListTheme(),
           onSelect: row => done(row),
           onCancel: () => done(undefined),
@@ -105,7 +113,7 @@ export default function (pi: ExtensionAPI) {
             tui.requestRender();
           },
           invalidate: () => {
-            picker.setTheme({}, getSelectListTheme());
+            picker.setTheme(tableTheme, getSelectListTheme());
             picker.invalidate();
           },
         };

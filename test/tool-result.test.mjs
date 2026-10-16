@@ -19,7 +19,10 @@ const {
   todoResultView,
   previewLineLimit,
 } = await createJiti(import.meta.url).import("../examples/tool-result.ts");
-const theme = { fg: (_token, text) => text };
+const theme = {
+  fg: (_token, text) => text,
+  style: (text, { bold }) => (bold ? `\x1b[1m${text}\x1b[22m` : text),
+};
 const todos = Array.from({ length: 8 }, (_, i) => ({
   id: i + 1,
   text: `Unique${i} full\nvalue ${"界".repeat(100)} end${i}`,
@@ -127,6 +130,7 @@ test("resize, cache and invalidation preserve width bounds and refresh themed ce
     let color = "\x1b[31m",
       calls = 0;
     const activeTheme = {
+      style: theme.style,
       fg: (_token, text) => {
         calls++;
         return `${color}${text}\x1b[39m`;
@@ -146,7 +150,7 @@ test("resize, cache and invalidation preserve width bounds and refresh themed ce
     component.invalidate();
     const after = component.render(80);
     assert.ok(after.every(line => !line.includes("\x1b[31m")));
-    assert.ok(after[1].includes("\x1b[32m"));
+    assert.ok(after[1].includes("\x1b[1m"), "table headers remain bold");
     assert.ok(after[2].includes("\x1b[32m"));
     assert.deepEqual(after.map(stripTerminalSequences), before.map(stripTerminalSequences));
   }

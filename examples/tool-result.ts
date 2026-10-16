@@ -66,7 +66,8 @@ export function todoResultView(
     expand: true,
     emptyText: "No todos",
     theme: {
-      header: text => theme.fg("muted", text),
+      header: text => theme.style(text, { bold: true }),
+      border: text => theme.fg("border", text),
       cell: text => theme.fg("toolOutput", text),
     },
   });
