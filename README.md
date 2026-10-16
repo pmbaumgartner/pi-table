@@ -146,14 +146,15 @@ cells. Terminal controls are stripped; cells wrap by default.
 Each `TableColumn<Row>` requires a unique `id`, `header` and pure synchronous
 `value(row)` accessor.
 
-| Option                         | Meaning / default                                                                      |
-| ------------------------------ | -------------------------------------------------------------------------------------- |
-| `width`                        | Fixed positive integer content width in terminal cells, excluding padding              |
-| `minWidth`, `maxWidth`, `grow` | Automatic sizing instead of `width`; minimum `1`, maximum `10,000`, surplus weight `1` |
-| `align`                        | `"left"` (default), `"center"` or `"right"`                                            |
-| `overflow`                     | `"wrap"` (default) or `"ellipsis"`                                                     |
-| `priority`                     | Finite importance, default `0`; lower-priority columns hide first on narrow screens    |
-| `compare(a, b)`                | Optional row comparator for `sortRows`                                                 |
+| Option                         | Meaning / default                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `width`                        | Fixed positive integer content width in terminal cells, excluding padding                             |
+| `minWidth`, `maxWidth`, `grow` | Automatic sizing instead of `width`; minimum `1`, maximum `10,000`, surplus weight `1`                |
+| `shrink`                       | Automatic sizing only: `false` preserves natural content width (capped by `maxWidth`); default `true` |
+| `align`                        | `"left"` (default), `"center"` or `"right"`                                                           |
+| `overflow`                     | `"wrap"` (default) or `"ellipsis"`                                                                    |
+| `priority`                     | Finite importance, default `0`; lower-priority columns hide first on narrow screens                   |
+| `compare(a, b)`                | Optional row comparator for `sortRows`                                                                |
 
 Column widths (`width`, `minWidth`, `maxWidth`) must be integers from 1 to 10,000.
 `grow` accepts finite weights from 0 to 1,000, including fractions; zero disables
@@ -162,6 +163,14 @@ surplus growth but still allows natural sizing.
 Columns restore when space returns. The first highest-priority column is always
 retained; if it cannot fit, a minimum-width notice replaces the table.
 `measure(width).hiddenColumns` returns `{ id, header }[]` for screen-owned disclosure.
+
+Use `shrink: false` for identity columns such as refs, IDs and filenames. Their
+natural width (the widest visible header or explicit cell line across all rows,
+respecting `minWidth` and `maxWidth`) becomes their minimum: other columns shrink,
+then lower-priority columns hide. Priority still applies to the identity column
+itself; it can hide after less important columns. If the retained primary cannot
+fit, the usual too-narrow notice is shown instead of truncating it. `setRows`
+remeasures content automatically; no per-update `setColumns` is needed.
 
 ### Table options
 

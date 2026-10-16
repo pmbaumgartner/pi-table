@@ -38,6 +38,7 @@ export type TableColumn<Row> = ColumnDefinition<Row> &
         minWidth?: never;
         maxWidth?: never;
         grow?: never;
+        shrink?: never;
       }
     | {
         width?: never;
@@ -47,6 +48,9 @@ export type TableColumn<Row> = ColumnDefinition<Row> &
         maxWidth?: number;
         /** Finite surplus weight 0–1,000 (default 1); zero still gets natural sizing. */
         grow?: number;
+        /** Default true. False keeps natural width (capped by maxWidth) as the minimum.
+         * Priority still controls hiding; an oversized primary shows the too-narrow notice. */
+        shrink?: boolean;
       }
   );
 

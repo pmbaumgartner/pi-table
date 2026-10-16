@@ -68,7 +68,22 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
             bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"],
             up: "┴",
           };
-  const selection = selectColumns(options.columns, width, padding, !!glyphs);
+  // Protected automatic columns need content-aware minima before responsive selection.
+  // Cache their normalized values so selected accessors still run only once per row.
+  const protectedValues = new Map<string, string[]>();
+  const sizedColumns = options.columns.map(column => {
+    if (column.width !== undefined || column.shrink !== false) return column;
+    const values = options.rows.map(row => normalizeCellText(column.value(row)));
+    protectedValues.set(column.id, values);
+    let natural = column.minWidth ?? 1;
+    const measureValue = (value: string) => {
+      for (const line of value.split("\n")) natural = Math.max(natural, visibleWidth(line));
+    };
+    if (options.showHeader !== false) measureValue(normalizeCellText(column.header));
+    for (const value of values) measureValue(value);
+    return { ...column, minWidth: Math.min(column.maxWidth ?? MAX_WIDTH, natural) };
+  });
+  const selection = selectColumns(sizedColumns, width, padding, !!glyphs);
   const columns = selection.columns;
   hiddenColumns = selection.hiddenColumns;
   const borderOverhead = glyphs ? columns.length + 1 : 0;
@@ -89,8 +104,12 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       ? measure(columns.map(c => normalizeCellText(c.header)))
       : undefined;
   const rows: string[][][] = [];
-  for (const row of options.rows)
-    rows.push(measure(columns.map(c => normalizeCellText(c.value(row)))));
+  for (const [rowIndex, row] of options.rows.entries())
+    rows.push(
+      measure(
+        columns.map(c => protectedValues.get(c.id)?.[rowIndex] ?? normalizeCellText(c.value(row))),
+      ),
+    );
   const paddingOverhead = required - requiredWidth(columns, 0) - borderOverhead;
   const contentBudget = width - paddingOverhead - borderOverhead;
   const message =

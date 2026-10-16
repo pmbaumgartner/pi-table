@@ -41,9 +41,12 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
       if (
         column.minWidth !== undefined ||
         column.maxWidth !== undefined ||
-        column.grow !== undefined
+        column.grow !== undefined ||
+        column.shrink !== undefined
       ) {
-        throw new RangeError(`${context} fixed width excludes minWidth, maxWidth and grow.`);
+        throw new RangeError(
+          `${context} fixed width excludes minWidth, maxWidth, grow and shrink.`,
+        );
       }
     } else {
       positive(column.minWidth ?? 1, `${context} minWidth`);

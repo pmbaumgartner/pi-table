@@ -82,6 +82,116 @@ test("border padding is recomputed after each column drop", () => {
   assert.equal(table.getWindow(7).status, "too-narrow");
 });
 
+test("non-shrinking identity keeps content while peers shrink, hide and restore", () => {
+  const table = new Table({
+    columns: [
+      { id: "ref", header: "Ref", shrink: false, priority: 5, overflow: "ellipsis", value: r => r },
+      {
+        id: "title",
+        header: "Title",
+        minWidth: 4,
+        priority: 10,
+        overflow: "ellipsis",
+        value: () => "abcdefghij",
+      },
+      {
+        id: "status",
+        header: "State",
+        minWidth: 3,
+        priority: 0,
+        overflow: "ellipsis",
+        value: () => "open",
+      },
+    ],
+    rows: ["pi-kata#95am"],
+  });
+  assert.deepEqual(hidden(table, 21), []);
+  assert.equal(table.render(21)[1], "pi-kata#95am a... ...");
+  assert.deepEqual(hidden(table, 20), ["status"]);
+  assert.equal(table.render(20)[1], "pi-kata#95am abcd...");
+  assert.deepEqual(hidden(table, 17), ["status"]);
+  assert.equal(table.render(17)[1], "pi-kata#95am a...");
+  assert.deepEqual(hidden(table, 16), ["ref", "status"]);
+  assert.equal(table.getWindow(3).status, "too-narrow");
+  assert.deepEqual(hidden(table, 21), []);
+  assert.equal(table.render(21)[1], "pi-kata#95am a... ...");
+});
+
+test("non-shrinking natural width refreshes on row updates without replacing columns", () => {
+  let calls = 0;
+  const table = new Table({
+    columns: [
+      {
+        id: "ref",
+        header: "R",
+        shrink: false,
+        priority: 1,
+        value: r => {
+          calls++;
+          return r;
+        },
+      },
+      { id: "other", header: "O", width: 3, value: () => "yes" },
+    ],
+    rows: ["short"],
+    showHeader: false,
+  });
+  assert.deepEqual(table.render(10), ["short yes"]);
+  table.measure(10);
+  assert.equal(calls, 1);
+  table.setRows(["longer-ref"]);
+  assert.deepEqual(hidden(table, 10), ["other"]);
+  assert.deepEqual(table.render(10), ["longer-ref"]);
+  assert.equal(calls, 2);
+  table.setRows(["tiny"]);
+  assert.deepEqual(hidden(table, 10), []);
+  assert.deepEqual(table.render(10), ["tiny yes"]);
+});
+
+test("non-shrinking minima include border overhead and oversized primary uses the notice", () => {
+  const table = new Table({
+    columns: [
+      { id: "ref", header: "Ref", shrink: false, priority: 1, value: () => "identity" },
+      { id: "other", header: "O", minWidth: 2, value: () => "ok" },
+    ],
+    rows: [null],
+    border: "ascii",
+  });
+  assert.deepEqual(hidden(table, 17), []);
+  assert.deepEqual(hidden(table, 16), ["other"]);
+  assert.deepEqual(table.render(12), [
+    "+----------+",
+    "| Ref      |",
+    "+----------+",
+    "| identity |",
+    "+----------+",
+  ]);
+  assert.equal(table.getWindow(11).status, "too-narrow");
+  assert.deepEqual(table.render(11), ["Needs wi..."]);
+});
+
+test("non-shrinking natural sizing respects maxWidth, visible multiline content and headers", () => {
+  const make = options =>
+    new Table({
+      columns: [
+        {
+          id: "ref",
+          header: "Long header",
+          shrink: false,
+          maxWidth: 6,
+          overflow: "ellipsis",
+          value: r => r,
+        },
+      ],
+      rows: ["\x1b[31m界界\x1b[0m\nx"],
+      ...options,
+    });
+  assert.deepEqual(make({}).render(6), ["Lon...", "界界  ", "x     "]);
+  assert.deepEqual(make({ rows: ["abcdefghij"] }).render(6), ["Lon...", "abc..."]);
+  assert.deepEqual(make({ showHeader: false }).render(4), ["界界", "x   "]);
+  assert.equal(make({}).getWindow(5).status, "too-narrow");
+});
+
 test("selector measurement uses the render gutter and keeps selection across resizing", () => {
   const identity = text => text;
   const table = new SelectTable({
