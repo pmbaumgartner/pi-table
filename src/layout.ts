@@ -56,12 +56,13 @@ export function validateOptions<Row>(options: TableOptions<Row>): void {
 export function requiredWidth<Row>(
   columns: readonly TableColumn<Row>[],
   padding: number,
-  extraWidth = 0,
+  bordered = false,
 ): bigint {
-  return columns.reduce(
-    (sum, c) => sum + BigInt(c.width ?? c.minWidth ?? 1) + 2n * BigInt(padding),
-    BigInt(extraWidth),
-  );
+  const count = BigInt(columns.length);
+  const overhead = bordered
+    ? count * 2n * BigInt(padding) + count + 1n
+    : BigInt(Math.max(0, columns.length - 1)) * BigInt(padding);
+  return columns.reduce((sum, c) => sum + BigInt(c.width ?? c.minWidth ?? 1), overhead);
 }
 
 // Exact binary weights avoid overflow and underflow for extreme finite grow values.

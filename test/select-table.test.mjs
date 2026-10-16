@@ -38,6 +38,15 @@ const make = (options = {}) =>
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
 
+test("unbordered selection text starts immediately after the two-cell gutter", () => {
+  const picker = make({ rows: [rows[0]], maxVisible: 1 });
+  picker.focused = true;
+  assert.deepEqual(plain(picker, 6), ["  Name", "→ a   "]);
+  assert.ok(picker.render(6).every(line => visibleWidth(line) === 6));
+  picker.setRows([]);
+  assert.ok(plain(picker).some(line => /^ {2}No/.test(line)));
+});
+
 test("wrap, page, synchronous confirm/cancel and navigation state use configured bindings", () => {
   const previous = getKeybindings();
   setKeybindings(
@@ -178,7 +187,7 @@ test("single-line windowing uses full filtered dataset widths and survives resiz
   const initial = plain(picker);
   assert.equal(initial.length, 4, "one header, two data rows and position");
   assert.match(initial[1], /a b c/);
-  assert.equal(initial[0].length, 11, "offscreen longest row sets natural width");
+  assert.equal(initial[0].length, 9, "offscreen longest row sets natural width");
   picker.select("g");
   for (const width of [80, 60, 12, 7, 3, 2, 1, 0, 80]) {
     const lines = picker.render(width);

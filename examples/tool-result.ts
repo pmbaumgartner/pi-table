@@ -56,7 +56,7 @@ const textOnlyLayout: TodoColumnLayout = {
   hiddenLabels: ["ID", "State"],
 };
 
-/** Readable collapsed preview: 25 text cells with all fields, 20 with ID. */
+/** Readable collapsed preview: 29 text cells with all fields, 23 with ID. */
 export function todoColumnLayout(width: number): TodoColumnLayout {
   return width >= 40 ? fullLayout : width >= 28 ? idTextLayout : textOnlyLayout;
 }

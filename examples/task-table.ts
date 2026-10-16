@@ -82,7 +82,7 @@ export function taskViewportWidth(availableWidth: number): number {
   return Math.min(availableWidth, taskReadingWidth);
 }
 
-/** Readable names: 29 terminal cells with all fields, 27 with status (including picker gutter). */
+/** Readable names: 33 terminal cells with all fields, 30 with status (including picker gutter). */
 export function taskColumnLayout(width: number): TaskColumnLayout {
   return width >= 48 ? fullLayout : width >= 40 ? nameStatusLayout : nameOnlyLayout;
 }

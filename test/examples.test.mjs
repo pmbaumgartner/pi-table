@@ -34,7 +34,7 @@ const text = component => component.render(80).map(stripTerminalSequences).join(
 function checkResponsive(component, primary) {
   // Cross both boundaries down and back; headers must recover with the rows.
   for (const width of [
-    200, 80, 60, 49, 48, 47, 41, 40, 39, 20, 9, 0, 39, 40, 41, 47, 48, 49, 200,
+    200, 80, 60, 49, 48, 47, 41, 40, 39, 20, 9, 7, 0, 39, 40, 41, 47, 48, 49, 200,
   ]) {
     const lines = component.render(width);
     assert.ok(
@@ -42,7 +42,7 @@ function checkResponsive(component, primary) {
       `bounded at ${width}`,
     );
     const plain = lines.map(stripTerminalSequences).join("\n");
-    if (width >= 10) {
+    if (width >= 8) {
       assert.match(plain, primary);
       assert.doesNotMatch(plain, /Needs width \d+/);
       const header = lines
@@ -52,7 +52,7 @@ function checkResponsive(component, primary) {
       assert.equal(/\bStatus\b/.test(header), width >= 40);
       assert.equal(/\bTime\b/.test(header), width >= 48);
     } else if (width === 0) assert.deepEqual(lines, []);
-    else assert.match(plain, /^Needs/m);
+    else assert.match(plain, /^Need\.\.\./m);
   }
 }
 
@@ -133,7 +133,7 @@ test("task boundary layouts retain readable ordinary and multiline names", () =>
     table.render(width);
     for (const row of rows) {
       const segments = cells.get(row.id);
-      const primaryWidth = visibleWidth(segments[0]) - 2; // Cell padding, not gutter.
+      const primaryWidth = visibleWidth(segments[0]); // Unbordered cells have no edge padding.
       assert.ok(primaryWidth >= (width >= 48 ? 29 : 27), `readable at ${width}`);
       assert.equal(
         segments.map(segment => segment.trim()).join(" "),
@@ -186,7 +186,7 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
   assert.ok(narrow.length > view.render(80).length, "primary names wrap at narrow widths");
   assert.match(narrow.map(stripTerminalSequences).join("\n"), /第二行/);
   assert.ok(narrow.every(line => visibleWidth(line) <= 40));
-  assert.equal(stripTerminalSequences(view.render(9)[0]), "Needs ...");
+  assert.equal(stripTerminalSequences(view.render(7)[0]), "Need...");
   assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
   table.setRows([{ id: "new", name: "New task", status: "Done", seconds: 4 }]);
   assert.match(view.render(40).map(stripTerminalSequences).join("\n"), /New task\s+Done/);

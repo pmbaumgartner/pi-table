@@ -61,7 +61,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
             up: "┴",
           };
   const borderOverhead = glyphs ? options.columns.length + 1 : 0;
-  const required = requiredWidth(options.columns, padding, borderOverhead);
+  const required = requiredWidth(options.columns, padding, !!glyphs);
   if (required > BigInt(width)) {
     return unavailable("too-narrow", [ellipsize(`Needs width ${required}`, width)]);
   }
@@ -81,7 +81,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   for (const row of options.rows)
     rows.push(measure(options.columns.map(c => normalizeCellText(c.value(row)))));
   const paddingOverhead = Number(
-    requiredWidth(options.columns, padding) - requiredWidth(options.columns, 0),
+    required - requiredWidth(options.columns, 0) - BigInt(borderOverhead),
   );
   const contentBudget = width - paddingOverhead - borderOverhead;
   const message =
@@ -97,10 +97,9 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     natural,
     contentBudget,
     options.expand ?? false,
-    Math.max(0, messageWidth + padding - spanOverhead),
+    Math.max(0, messageWidth + (glyphs ? padding : 0) - spanOverhead),
   );
-  const interiorWidth =
-    widths.reduce((sum, value) => sum + value + 2 * padding, 0) + (glyphs ? widths.length - 1 : 0);
+  const interiorWidth = widths.reduce((sum, value) => sum + value, 0) + spanOverhead;
   if (!header && rows.length === 0 && message === "") return unavailable("ready", []);
 
   const wrap = (row: readonly string[][]) =>
@@ -149,7 +148,8 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     const styleBorder = (text: string): string =>
       text && options.theme?.border ? options.theme.border(text) : text;
     const vertical = styleBorder(glyphs?.vertical ?? "");
-    const edge = " ".repeat(padding);
+    const gap = " ".repeat(glyphs || widths.length > 1 ? padding : 0);
+    const edge = glyphs ? gap : "";
     const output: string[] = [];
     const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
       if (!glyphs) {
@@ -190,7 +190,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
                 const styled = styleCell(segment, columnId);
                 return styled ?? segment;
               })
-              .join(vertical) +
+              .join(glyphs ? vertical : gap) +
             vertical,
         );
       }
@@ -215,7 +215,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     if (message !== "") {
       if (header && glyphs) rule("middle", false, true);
       for (const line of messageLines) {
-        const text = edge + ellipsize(line, interiorWidth - padding);
+        const text = edge + ellipsize(line, interiorWidth - edge.length);
         const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
         const styled = options.theme?.emptyText?.(segment);
         output.push(vertical + (styled ?? segment) + vertical);

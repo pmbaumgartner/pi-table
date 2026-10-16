@@ -244,10 +244,10 @@ test("setOptions omission resets defaults and removes theme, with a shallow opti
   table.setOptions(replacement);
   replacement.border = "ascii";
   replacement.rows = [];
-  assert.deepEqual(table.render(12), [" H ", " a ", " b "]);
+  assert.deepEqual(table.render(12), ["H", "a", "b"]);
   assert.equal(styles, 2);
   table.setOptions({ columns, rows: [] });
-  assert.deepEqual(table.render(12), [" H      ", " No rows"]);
+  assert.deepEqual(table.render(12), ["H      ", "No rows"]);
 });
 
 test("rendering refreshes through setters, theme and explicit invalidation", () => {

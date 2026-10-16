@@ -77,7 +77,7 @@ export interface TableOptions<Row> {
   showHeader?: boolean;
   /** Rules between logical data rows, not wrapped lines; default false. */
   showRowSeparators?: boolean;
-  /** Nonnegative safe integer spaces per side, default 1. */
+  /** Nonnegative safe integer gap between unbordered columns; per-side cell padding with borders. Default 1. */
   padding?: number;
   /** Distribute surplus after natural sizing; default false (content-sized). */
   expand?: boolean;

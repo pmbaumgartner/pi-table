@@ -21,7 +21,7 @@ test("headers, left/right alignment, default padding and caller row order", () =
     Object.freeze({ name: "Amy", count: 12 }),
   ]);
   const table = new Table({ columns, rows });
-  assert.deepEqual(table.render(20), [" Name     N ", " Zed      0 ", " Amy     12 "]);
+  assert.deepEqual(table.render(20), ["Name    N", "Zed     0", "Amy    12"]);
   assert.deepEqual(rows, [
     { name: "Zed", count: 0 },
     { name: "Amy", count: 12 },
@@ -37,7 +37,16 @@ test("headers can be hidden and horizontal padding configured", () => {
   });
   assert.deepEqual(table.render(8), ["A      2"]);
   const padded = new Table({ columns, rows: [], emptyText: "", padding: 2 });
-  assert.deepEqual(padded.render(16), ["  Name       N  "]);
+  assert.deepEqual(padded.render(10), ["Name     N"]);
+  assert.deepEqual(padded.render(9), ["Needs ..."]);
+  assert.deepEqual(
+    new Table({
+      columns: [{ id: "a", header: "H", width: 1, value: row => row }],
+      rows: ["x"],
+      padding: Number.MAX_SAFE_INTEGER,
+    }).render(1),
+    ["H", "x"],
+  );
 });
 
 test("multiline headers and rows use maximum cell height and top alignment", () => {
@@ -85,20 +94,20 @@ test("zero, false and nullish cells retain literal value semantics", () => {
 test("narrow layouts return a bounded notice and width zero returns no lines", () => {
   const table = new Table({ columns, rows: [{ name: "too long", count: 1000 }] });
   assert.deepEqual(table.render(0), []);
-  assert.deepEqual(table.render(11), ["Needs wi..."]);
+  assert.deepEqual(table.render(8), ["Needs..."]);
   assert.deepEqual(table.render(1), ["."]);
-  assert.deepEqual(table.render(12), [" Name     N ", " to...  ... "]);
-  const required23 = new Table({
+  assert.deepEqual(table.render(9), ["Name    N", "to... ..."]);
+  const required21 = new Table({
     columns: [{ id: "name", header: "Name", width: 21, value: row => row }],
     rows: [],
     emptyText: "",
   });
-  assert.deepEqual(required23.render(18), ["Needs width 23"]);
-  assert.deepEqual(required23.render(10), ["Needs w..."]);
-  assert.deepEqual(required23.render(1), ["."]);
-  assert.deepEqual(required23.render(0), []);
-  assert.deepEqual(required23.render(22), ["Needs width 23"]);
-  assert.deepEqual(required23.render(23), [" Name                  "]);
+  assert.deepEqual(required21.render(18), ["Needs width 21"]);
+  assert.deepEqual(required21.render(10), ["Needs w..."]);
+  assert.deepEqual(required21.render(1), ["."]);
+  assert.deepEqual(required21.render(0), []);
+  assert.deepEqual(required21.render(20), ["Needs width 21"]);
+  assert.deepEqual(required21.render(21), ["Name                 "]);
 });
 
 test("Unicode overflow stays width-bounded even when a wide glyph cannot fit", () => {
@@ -125,7 +134,7 @@ test("no columns produce no lines and zero rows can still render headers", () =>
     new Table({ columns, rows: [], emptyText: "", showHeader: false }).render(12),
     [],
   );
-  assert.deepEqual(new Table({ columns, rows: [], emptyText: "" }).render(12), [" Name     N "]);
+  assert.deepEqual(new Table({ columns, rows: [], emptyText: "" }).render(12), ["Name    N"]);
 });
 
 const auto = (id, extra = {}) => ({
@@ -259,14 +268,15 @@ test("impossible minima report exact required width without calling accessors", 
     ],
     rows: [1],
   });
-  assert.deepEqual(table.render(29), ["Needs width 32"]);
+  assert.deepEqual(table.render(29), ["Needs width 30"]);
   const huge = new Table({
     columns: [auto("a", { width: Number.MAX_SAFE_INTEGER })],
     rows: [],
     emptyText: "",
     padding: Number.MAX_SAFE_INTEGER,
+    border: "ascii",
   });
-  assert.deepEqual(huge.render(40), ["Needs width 27021597764222973"]);
+  assert.deepEqual(huge.render(40), ["Needs width 27021597764222975"]);
 });
 
 const single = (text, width, extra = {}) =>
@@ -309,7 +319,7 @@ test("assembled rows remain bounded when combining clusters join cell boundaries
         showHeader: false,
         padding,
       });
-      const width = 2 + 4 * padding;
+      const width = 2 + padding;
       const lines = table.render(width);
       assert.equal(lines.length, 1);
       assert.ok(visibleWidth(lines[0]) <= width);
@@ -363,10 +373,10 @@ test("empty messages align with padded cells and style the full spanning segment
   ]);
   assert.deepEqual(seen, [" ...", "    ", " x  "]);
   assert.deepEqual(new Table({ ...options, padding: 2, border: "none" }).render(6), [
-    "  H   ",
-    "  a...",
-    "  ",
-    "  x",
+    "H ",
+    "..",
+    "",
+    "x",
   ]);
   assert.deepEqual(new Table({ ...options, padding: 0, showHeader: false }).render(4), [
     "+--+",
@@ -379,7 +389,7 @@ test("empty messages align with padded cells and style the full spanning segment
 
 test("empty-message allocation includes its indent without expanding to the component width", () => {
   const options = { columns: [auto("a", { header: "H" })], rows: [], emptyText: "abcdef" };
-  assert.deepEqual(new Table(options).render(80), [" H     ", " abcdef"]);
+  assert.deepEqual(new Table(options).render(80), ["H     ", "abcdef"]);
   assert.deepEqual(new Table({ ...options, border: "ascii", showHeader: false }).render(9), [
     "+-------+",
     "| abcdef|",
