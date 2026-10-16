@@ -128,6 +128,12 @@ export default function (pi: ExtensionAPI) {
 moves. It renders single-line, ellipsized rows. `maxVisible` counts data rows;
 choose a value that leaves room for headers, borders and the position line.
 The screen owns hints, text input, sorting, redraws and completion via `done`.
+The bundled `examples/custom-screen.ts` composes Pi's `Input` with `setFilter`,
+selector framing and configured navigation hints. Type to filter task names/statuses;
+backspace edits, escape clears a nonempty filter before closing, and ctrl+c cancels.
+`ctrl+s` toggles task sorting (unless bound to a selection action), with an arrow
+in the Task header. The viewport shrinks on short terminals; very short terminals
+show a resize/cancel recovery view instead of allowing invisible selection.
 
 ## Options and API summary
 
@@ -192,6 +198,8 @@ Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 - `setRows(rows)` preserves selection by ID across replacement or reordering.
 - `setFilter(predicate | undefined)` filters the full row set or clears filtering.
 - `getSelected(): Row | null` and `select(id)` read/change the visible selection.
+- `getPosition()` returns the one-based filtered `{ index, total }` (index 0 when empty).
+- `setMaxVisible(count)` resizes the positive-integer row viewport, preserving selection.
 - `render(width)`, `measure(width)`, `handleInput(data)`, `invalidate()`,
   `setColumns(columns)` and `setTheme(tableTheme, selectTheme?)` support integration.
 - `focused = false` quiets the selection marker and disables input.

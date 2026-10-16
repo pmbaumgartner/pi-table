@@ -38,6 +38,22 @@ const make = (options = {}) =>
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
 
+test("viewport resizing retains selected identity and adjusts paging and filtered position", () => {
+  const picker = make();
+  picker.select("e");
+  picker.setMaxVisible(1);
+  assert.deepEqual(picker.getPosition(), { index: 5, total: 7 });
+  assert.match(plain(picker).join("\n"), /→ eeeee/);
+  picker.handleInput("\x1b[6~");
+  assert.equal(picker.getSelected().id, "f");
+  picker.setMaxVisible(5);
+  assert.match(plain(picker).join("\n"), /→ ffffff/);
+  picker.setFilter(row => row.id >= "e");
+  assert.deepEqual(picker.getPosition(), { index: 2, total: 3 });
+  picker.setFilter(() => false);
+  assert.deepEqual(picker.getPosition(), { index: 0, total: 0 });
+});
+
 test("unbordered selection text starts immediately after the two-cell gutter", () => {
   const picker = make({ rows: [rows[0]], maxVisible: 1 });
   picker.focused = true;

@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import {
   getKeybindings,
+  Input,
   matchesKey,
   truncateToWidth,
   visibleWidth,
@@ -30,9 +31,9 @@ export function screenTasks(): Task[] {
   }));
 }
 
-/** A fixed-size picker: SelectTable owns navigation; the extension owns sorting and closing. */
+/** SelectTable owns selection and filtering; the screen composes Pi input and framing. */
 export function createTaskPicker(
-  tui: Pick<TUI, "requestRender">,
+  tui: Pick<TUI, "requestRender"> & { terminal?: { rows: number } },
   theme: () => Theme,
   done: (task: Task | undefined) => void,
   initialRows: readonly Task[] = screenTasks(),
@@ -40,14 +41,21 @@ export function createTaskPicker(
   let closed = false;
   let rows = initialRows;
   let descending = false;
+  const input = new Input({ prompt: "Filter: ", placeholder: "type to filter" });
+  input.focused = true;
+  const columns = () =>
+    taskColumnDefinitions.map(column => ({
+      ...column,
+      header: column.id === "name" ? `Task ${descending ? "↓" : "↑"}` : column.header,
+    }));
   const finish = (task: Task | undefined) => {
     if (closed) return;
     closed = true;
     done(task);
   };
   const table = new SelectTable<Task>({
-    columns: taskColumnDefinitions,
-    rows,
+    columns: columns(),
+    rows: sortRows(rows, taskColumnDefinitions, { columnId: "name", direction: "ascending" }),
     expand: true,
     maxVisible: 5,
     getRowId: row => row.id,
@@ -73,14 +81,21 @@ export function createTaskPicker(
     "tui.select.cancel",
   ] as const;
   const canSort = () =>
-    rows.length > 1 && !selectActions.some(action => getKeybindings().matches("s", action));
+    rows.length > 1 && !selectActions.some(action => getKeybindings().matches("\x13", action));
+  const applyFilter = () => {
+    const query = input.getValue().trim().toLocaleLowerCase();
+    table.setFilter(
+      query ? row => `${row.name} ${row.status}`.toLocaleLowerCase().includes(query) : undefined,
+    );
+  };
   const updateRows = (next: readonly Task[]) => {
     if (closed) return;
     rows = next;
     table.setRows(
-      descending
-        ? sortRows(rows, taskColumnDefinitions, { columnId: "name", direction: "descending" })
-        : rows,
+      sortRows(rows, taskColumnDefinitions, {
+        columnId: "name",
+        direction: descending ? "descending" : "ascending",
+      }),
     );
     tui.requestRender();
   };
@@ -89,48 +104,90 @@ export function createTaskPicker(
       return table.focused;
     },
     set focused(value: boolean) {
-      if (!closed) table.focused = value;
+      if (!closed) {
+        table.focused = value;
+        input.focused = value;
+      }
     },
     updateRows,
     render(availableWidth: number) {
       const width = taskViewportWidth(availableWidth);
       if (width <= 0) return [];
+      const contentWidth = Math.max(0, width - 1);
+      if ((tui.terminal?.rows ?? 20) < 14) {
+        const keys = getKeybindings().getKeys("tui.select.cancel");
+        return [
+          truncateToWidth(" Task picker · enlarge terminal", width),
+          truncateToWidth(" " + rawKeyHint(keys.join("/"), "cancel"), width),
+        ].slice(0, Math.max(0, (tui.terminal?.rows ?? 20) - 2));
+      }
+      // Reserve framing, input, header, scroll info, hidden-column notice, and host margins.
+      table.setMaxVisible(Math.max(1, Math.min(5, (tui.terminal?.rows ?? 20) - 14)));
       const state = table.getNavigationState();
-      const controls: string[] = [];
-      const hint = (action: (typeof selectActions)[number], label: string) => {
+      const controls: { text: string; priority: number }[] = [];
+      const hint = (action: (typeof selectActions)[number], label: string, priority: number) => {
         const keys = getKeybindings().getKeys(action);
-        if (keys.length) controls.push(rawKeyHint(keys.join("/"), label));
+        if (keys.length) controls.push({ text: rawKeyHint(keys.join("/"), label), priority });
       };
       if (table.focused && !closed) {
-        hint("tui.select.cancel", "close");
-        if (state.canConfirm) hint("tui.select.confirm", "choose");
-        if (state.canMoveUp) hint("tui.select.up", "previous");
-        if (state.canMoveDown) hint("tui.select.down", "next");
-        if (state.canPageUp) hint("tui.select.pageUp", "page up");
-        if (state.canPageDown) hint("tui.select.pageDown", "page down");
-        if (canSort())
-          controls.push(rawKeyHint("s", descending ? "task order" : "sort descending"));
+        if (state.canMoveUp || state.canMoveDown) {
+          const keys = [
+            ...getKeybindings().getKeys("tui.select.up"),
+            ...getKeybindings().getKeys("tui.select.down"),
+          ];
+          if (keys.length)
+            controls.push({
+              text: rawKeyHint(keys.join("/").replace("up/down", "↑↓"), "navigate"),
+              priority: 2,
+            });
+        }
+        if (canSort()) controls.push({ text: rawKeyHint("ctrl+s", "sort"), priority: 0 });
+        if (state.canConfirm) hint("tui.select.confirm", "select", 3);
+        if (input.getValue() && getKeybindings().matches("\x1b", "tui.select.cancel")) {
+          controls.push({ text: rawKeyHint("escape", "clear"), priority: 1 });
+          const cancelKeys = getKeybindings()
+            .getKeys("tui.select.cancel")
+            .filter(key => key !== "escape");
+          if (cancelKeys.length)
+            controls.push({ text: rawKeyHint(cancelKeys.join("/"), "cancel"), priority: 4 });
+        } else hint("tui.select.cancel", "cancel", 4);
       }
-      let footer = truncateToWidth(controls[0] ?? "", width);
-      for (const control of controls.slice(1)) {
-        if (visibleWidth(`${footer}  ${control}`) <= width) footer += `  ${control}`;
+      // Keep cancel and confirm before navigation when space is tight, but display in Pi order.
+      const retained = controls.slice();
+      const hintText = () => retained.map(control => control.text).join("  ");
+      while (retained.length > 1 && visibleWidth(hintText()) > contentWidth) {
+        const lowest = Math.min(...retained.map(control => control.priority));
+        retained.splice(
+          retained.findIndex(control => control.priority === lowest),
+          1,
+        );
       }
-      const hidden = table.measure(width).hiddenColumns;
+      const footer = truncateToWidth(hintText(), contentWidth);
+      const hidden = table.measure(contentWidth).hiddenColumns;
       const notice = hidden.length
         ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
         : undefined;
       return [
         ...boundary.render(width),
-        truncateToWidth(
-          theme().style(`Task picker · ${descending ? "task descending" : "task order"}`, {
-            fg: "accent",
-            bold: true,
-          }),
-          width,
-        ),
-        ...table.render(width),
-        ...(notice ? [truncateToWidth(theme().fg("muted", notice), width)] : []),
-        footer,
+        "",
+        " " +
+          truncateToWidth(
+            theme().style(
+              `Task picker · ${table.getPosition().index}/${table.getPosition().total} · task ${descending ? "descending" : "ascending"}`,
+              {
+                fg: "accent",
+                bold: true,
+              },
+            ),
+            contentWidth,
+          ),
+        "",
+        ...input.render(contentWidth).map(line => " " + line),
+        ...table.render(contentWidth).map(line => " " + line),
+        ...(notice ? [" " + truncateToWidth(theme().fg("muted", notice), contentWidth)] : []),
+        "",
+        " " + footer,
+        "",
         ...boundary.render(width),
       ];
     },
@@ -138,14 +195,31 @@ export function createTaskPicker(
       if (!closed) table.invalidate();
     },
     handleInput(data: string) {
-      if (closed) return;
-      if (table.focused && canSort() && matchesKey(data, "s")) {
+      if (closed || !table.focused) return;
+      const kb = getKeybindings();
+      if ((tui.terminal?.rows ?? 20) < 14) {
+        if (kb.matches(data, "tui.select.cancel")) finish(undefined);
+        return;
+      }
+      if (selectActions.some(action => kb.matches(data, action))) {
+        if (
+          kb.matches(data, "tui.select.cancel") &&
+          matchesKey(data, "escape") &&
+          input.getValue()
+        ) {
+          input.setValue("");
+          applyFilter();
+        } else table.handleInput(data);
+      } else if (canSort() && matchesKey(data, "ctrl+s")) {
         descending = !descending;
+        table.setColumns(columns());
         updateRows(rows); // setRows preserves the selected task ID through reordering.
       } else {
-        table.handleInput(data);
-        tui.requestRender();
+        input.focused = table.focused;
+        input.handleInput(data);
+        applyFilter();
       }
+      tui.requestRender();
     },
     dispose() {
       closed = true;
@@ -155,7 +229,7 @@ export function createTaskPicker(
 
 export default function customScreenExample(pi: ExtensionAPI): void {
   pi.registerCommand("table-screen", {
-    description: "Choose one of 24 tasks with row scrolling and sorting",
+    description: "Choose one of 24 tasks with filtering, row scrolling and ctrl+s sorting",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") {
         if (ctx.hasUI) ctx.ui.notify("/table-screen needs the terminal UI", "warning");

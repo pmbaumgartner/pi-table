@@ -152,6 +152,20 @@ export class SelectTable<Row> implements Component {
     if (this.index >= this.offset + count) this.offset = this.index - count + 1;
   }
 
+  /** Resize the row viewport without losing selection; useful for short terminals. */
+  setMaxVisible(maxVisible: number): void {
+    if (!Number.isSafeInteger(maxVisible) || maxVisible <= 0) {
+      throw new RangeError("SelectTable maxVisible must be a positive safe integer.");
+    }
+    this.options.maxVisible = maxVisible;
+    this.keepVisible();
+  }
+
+  /** One-based position within the filtered rows, or zero for an empty result. */
+  getPosition(): { index: number; total: number } {
+    return { index: this.index + 1, total: this.visible.length };
+  }
+
   getNavigationState(): SelectTableNavigationState {
     const active = this.focused && this.visible.length > 0;
     return {

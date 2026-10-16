@@ -384,7 +384,7 @@ test("packed widget uses replaced Pi host themes on invalidation and row updates
   assert.equal(redraws, 2);
 });
 
-function pickerFixture(t, overrides = {}, rows = screenTasks()) {
+function pickerFixture(t, overrides = {}, rows = screenTasks(), terminal = { rows: 20 }) {
   initTheme("dark", false);
   const previous = getKeybindings();
   setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, overrides));
@@ -392,7 +392,7 @@ function pickerFixture(t, overrides = {}, rows = screenTasks()) {
   const results = [];
   let redraws = 0;
   const picker = createTaskPicker(
-    { requestRender: () => redraws++ },
+    { requestRender: () => redraws++, terminal },
     () => plainTheme,
     row => results.push(row),
     rows,
@@ -403,16 +403,16 @@ function pickerFixture(t, overrides = {}, rows = screenTasks()) {
 
 test("picker uses globally configured keys and matching hints without stealing sorting conflicts", t => {
   const { picker, output, results } = pickerFixture(t, {
-    "tui.select.down": "s",
+    "tui.select.down": "ctrl+s",
     "tui.select.confirm": "ctrl+y",
     "tui.select.cancel": ["ctrl+x", "ctrl+c"],
   });
-  assert.match(output(), /ctrl\+x\/ctrl\+c close/);
-  assert.match(output(), /ctrl\+y choose/);
-  assert.match(output(), /s next/);
-  assert.doesNotMatch(output(), /sort descending/);
-  picker.handleInput("s");
-  assert.match(output(), /task order/);
+  assert.match(output(), /ctrl\+x\/ctrl\+c cancel/);
+  assert.match(output(), /ctrl\+y select/);
+  assert.match(output(), /ctrl\+s navigate/);
+  assert.doesNotMatch(output(), /ctrl\+s sort/);
+  picker.handleInput("\x13");
+  assert.match(output(), /task ascending/);
   picker.handleInput("\x19");
   picker.handleInput("\x18");
   picker.handleInput("\x19");
@@ -425,22 +425,23 @@ test("picker omits hints for unbound actions and singleton navigation", t => {
     { "tui.select.confirm": [], "tui.select.cancel": [] },
     screenTasks().slice(0, 1),
   );
-  assert.equal(output().split("\n").at(-2), "");
+  assert.equal(output().split("\n").at(-3).trim(), "");
 });
 
 test("picker preserves task identity through sorting, refresh and width-only resizing", t => {
   const rows = screenTasks();
   const { picker, results, output, redraws } = pickerFixture(t, {}, rows);
   picker.handleInput("\x1b[B");
-  picker.handleInput("s");
+  picker.handleInput("\x13");
   assert.match(output(), /task descending/);
+  assert.match(output(), /Task ↓/);
   const refreshed = rows.map(row => ({ ...row, name: row.name + " refreshed" }));
   picker.updateRows(refreshed);
   for (const width of [80, 60, 80]) {
     const lines = picker.render(width);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
     assert.match(lines.map(stripTerminalSequences).join("\n"), /Task 02 refreshed/);
-    assert.ok(lines.length < 15, "fixed five-row picker stays compact");
+    assert.ok(lines.length <= 18, "framed five-row picker fits a 20-row terminal with margins");
   }
   picker.handleInput("\r");
   assert.deepEqual(results, [refreshed[1]]);
@@ -450,7 +451,7 @@ test("picker preserves task identity through sorting, refresh and width-only res
 test("picker delegates focus and navigation and closes only once on cancellation or disposal", t => {
   const { picker, results, output } = pickerFixture(t);
   picker.focused = false;
-  assert.equal(output().split("\n").at(-2), "", "unfocused input has no actionable hints");
+  assert.equal(output().split("\n").at(-3).trim(), "", "unfocused input has no actionable hints");
   picker.handleInput("\x1b[B");
   picker.handleInput("\r");
   assert.deepEqual(results, []);
@@ -478,9 +479,66 @@ test("picker renders single-line tasks, statuses, and empty state with usable ca
   assert.match(output(), /Done/);
   picker.updateRows([]);
   const empty = output();
-  assert.doesNotMatch(empty, /choose|previous|next|page up|page down|sort descending/);
-  assert.match(empty, /close/);
+  assert.doesNotMatch(empty, /navigate|enter select|ctrl\+s sort/);
+  assert.match(empty, /cancel/);
   picker.handleInput("\r");
+  assert.deepEqual(results, []);
+  picker.handleInput("\x1b");
+  assert.deepEqual(results, [undefined]);
+});
+
+test("picker filters typed text, edits it, and retains matching selection through refresh and sort", t => {
+  const { picker, output, results } = pickerFixture(t);
+  picker.handleInput("\x1b[B"); // Task 02 is still a match for 0.
+  picker.handleInput("0");
+  assert.match(output(), /Task picker · 2\/11/);
+  assert.match(output(), /→ Task 02/);
+  picker.handleInput("\x13");
+  assert.match(output(), /→ Task 02/);
+  picker.updateRows(screenTasks().map(row => ({ ...row, seconds: 99 })));
+  picker.handleInput("\x7f");
+  assert.match(output(), /Task picker · 23\/24/);
+  picker.handleInput("s"); // Printable letters filter, including the old sort letter.
+  assert.match(output(), /task descending/);
+  picker.handleInput("zzzz");
+  assert.match(output(), /No matching rows/);
+  assert.doesNotMatch(output(), /enter select/);
+  picker.handleInput("\x1b"); // Clear, do not close.
+  assert.deepEqual(results, []);
+  assert.doesNotMatch(output(), /No matching rows/);
+  picker.handleInput("\x03");
+  assert.deepEqual(results, [undefined]);
+});
+
+test("picker frames 80/60-column and short screens, shedding optional hints first", t => {
+  const terminal = { rows: 20 };
+  const { picker, output, results } = pickerFixture(t, {}, screenTasks(), terminal);
+  for (const height of [20, 16, 14, 20]) {
+    terminal.rows = height;
+    for (const width of [80, 60]) {
+      const lines = output(width).split("\n");
+      assert.ok(lines.length <= height - 2);
+      assert.match(lines[0], /^─+$/);
+      assert.equal(lines[1], "");
+      assert.match(lines[2], /^ Task picker · 1\/24 · task ascending$/);
+      assert.equal(lines[3], "");
+      assert.match(lines[4], /^ Filter:/);
+      assert.match(lines[5], /^ {3}Task ↑/);
+      assert.equal(lines.at(-4), "");
+      assert.match(
+        lines.at(-3),
+        /^ ↑↓ navigate {2}(ctrl\+s sort {2})?enter select {2}escape\/ctrl\+c cancel/,
+      );
+      assert.equal(lines.at(-2), "");
+      assert.match(lines.at(-1), /^─+$/);
+      assert.ok(lines.every(line => visibleWidth(line) <= width));
+      assert.equal(lines.at(-3).includes("ctrl+s sort"), width === 80);
+    }
+  }
+  assert.match(output(24).split("\n").at(-3), /cancel/);
+  terminal.rows = 10;
+  assert.match(output(), /enlarge terminal/);
+  picker.handleInput("\r"); // No invisible confirmation in recovery mode.
   assert.deepEqual(results, []);
   picker.handleInput("\x1b");
   assert.deepEqual(results, [undefined]);
@@ -526,12 +584,12 @@ test("picker responsive minima include its selection gutter", t => {
   for (const width of [24, 23, 22, 18, 17, 18, 23]) {
     const lines = picker.render(width).map(stripTerminalSequences);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    const header = lines.find(line => /Task\s+Status/.test(line)) ?? "";
-    assert.equal(/Status/.test(header), width >= 18);
-    assert.equal(/Time/.test(header), width >= 23);
+    const header = lines.find(line => /Task ↑/.test(line)) ?? "";
+    assert.equal(/Status/.test(header), width >= 19);
+    assert.equal(/Time/.test(header), width >= 24);
     assert.equal(
-      lines.some(line => line.startsWith("Hidden:")),
-      width < 23,
+      lines.some(line => line.startsWith(" Hidden:")),
+      width < 24,
     );
   }
 });
