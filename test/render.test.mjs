@@ -43,7 +43,7 @@ test("headers can be hidden and horizontal padding configured", () => {
     new Table({
       columns: [{ id: "a", header: "H", width: 1, value: row => row }],
       rows: ["x"],
-      padding: Number.MAX_SAFE_INTEGER,
+      padding: 10_000,
     }).render(1),
     ["H", "x"],
   );
@@ -164,6 +164,9 @@ test("natural deficits are proportional with column-order remainder ties", () =>
   });
   assert.deepEqual(table.render(9), ["AAAA...CC"]);
   assert.deepEqual(table.render(3), ["..."]);
+  table.setRows([{ a: "AA", b: "BBBBB", c: "CC" }]);
+  // Deficits 1:4:1 have equal remainders, despite different whole shares.
+  assert.deepEqual(table.render(7), ["AAB...."]);
 });
 
 test("expansion respects caps and grow zero without suppressing natural sizing", () => {
@@ -178,12 +181,9 @@ test("expansion respects caps and grow zero without suppressing natural sizing",
   assert.deepEqual(table.render(4), ["AABC"]);
 });
 
-test("extreme weights remain bounded and capped redistribution terminates", () => {
+test("bounded weights redistribute surplus after reaching a cap", () => {
   const table = new Table({
-    columns: [
-      auto("a", { grow: Number.MAX_VALUE, maxWidth: 2 }),
-      auto("b", { grow: Number.MIN_VALUE }),
-    ],
+    columns: [auto("a", { grow: 1_000, maxWidth: 2 }), auto("b", { grow: 0.001 })],
     rows: [],
     emptyText: "",
     padding: 0,
@@ -192,7 +192,24 @@ test("extreme weights remain bounded and capped redistribution terminates", () =
   assert.deepEqual(table.render(10), ["a b       "]);
 });
 
-test("uncapped fractional grow weights share surplus with column-order ties", () => {
+test("column sizing accepts the maximum width and preserves minimums", () => {
+  for (const sizing of [
+    { width: 10_000 },
+    { minWidth: 10_000 },
+    { maxWidth: 10_000, grow: 1_000 },
+  ]) {
+    const table = new Table({
+      columns: [auto("a", sizing)],
+      rows: [],
+      emptyText: "",
+      padding: 0,
+      expand: true,
+    });
+    assert.deepEqual(table.render(10_000), ["a" + " ".repeat(9_999)]);
+  }
+});
+
+test("fractional grow weights share surplus with column-order ties", () => {
   const table = new Table({
     columns: [auto("a", { grow: 0.5 }), auto("b", { grow: 1.5 })],
     rows: [],
@@ -217,7 +234,10 @@ test("invalid configuration rejects eagerly and failed setColumns is atomic", ()
     { grow: -1 },
     { grow: NaN },
     { grow: Infinity },
-    { maxWidth: Number.MAX_SAFE_INTEGER + 1 },
+    { width: 10_001 },
+    { minWidth: 10_001 },
+    { maxWidth: 10_001 },
+    { grow: 1_001 },
   ];
   const table = new Table({ columns: [auto("a")], rows: [], emptyText: "", padding: 0 });
   const diagnostic = config => error => {
@@ -247,12 +267,12 @@ test("invalid configuration rejects eagerly and failed setColumns is atomic", ()
     assert.ok(!error.message.toLowerCase().includes("column"));
     return true;
   };
-  for (const padding of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1])
+  for (const padding of [-1, 0.5, Infinity, 10_001])
     assert.throws(
       () => new Table({ columns: [], rows: [], emptyText: "", padding }),
       globalDiagnostic("padding"),
     );
-  for (const width of [-1, 0.5, Infinity])
+  for (const width of [-1, 0.5, Infinity, 10_001])
     assert.throws(() => table.render(width), globalDiagnostic("width"));
 });
 
@@ -269,14 +289,14 @@ test("impossible minima report exact required width without calling accessors", 
     rows: [1],
   });
   assert.deepEqual(table.render(29), ["Needs width 30"]);
-  const huge = new Table({
-    columns: [auto("a", { width: Number.MAX_SAFE_INTEGER })],
+  const padded = new Table({
+    columns: [auto("a", { width: 10_000 })],
     rows: [],
     emptyText: "",
-    padding: Number.MAX_SAFE_INTEGER,
+    padding: 10_000,
     border: "ascii",
   });
-  assert.deepEqual(huge.render(40), ["Needs width 27021597764222975"]);
+  assert.deepEqual(padded.render(40), ["Needs width 30002"]);
 });
 
 const single = (text, width, extra = {}) =>

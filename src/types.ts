@@ -33,7 +33,7 @@ interface ColumnDefinition<Row> {
 export type TableColumn<Row> = ColumnDefinition<Row> &
   (
     | {
-        /** Positive safe integer column content width in terminal cells, excluding padding. */
+        /** Integer column content width, 1–10,000 terminal cells, excluding padding. */
         width: number;
         minWidth?: never;
         maxWidth?: never;
@@ -41,11 +41,11 @@ export type TableColumn<Row> = ColumnDefinition<Row> &
       }
     | {
         width?: never;
-        /** Automatic minimum: positive safe integer, default 1. */
+        /** Automatic minimum: integer 1–10,000, default 1. */
         minWidth?: number;
-        /** Automatic cap: positive safe integer >= minimum; absent means uncapped. */
+        /** Automatic cap: integer 1–10,000, >= minimum; default 10,000. */
         maxWidth?: number;
-        /** Finite nonnegative surplus weight (default 1); zero still gets natural sizing. */
+        /** Finite surplus weight 0–1,000 (default 1); zero still gets natural sizing. */
         grow?: number;
       }
   );
@@ -80,7 +80,7 @@ export interface TableOptions<Row> {
   showHeader?: boolean;
   /** Rules between logical data rows, not wrapped lines; default false. */
   showRowSeparators?: boolean;
-  /** Nonnegative safe integer gap between unbordered columns; per-side cell padding with borders. Default 1. */
+  /** Integer 0–10,000 gap between unbordered columns; per-side cell padding with borders. Default 1. */
   padding?: number;
   /** Distribute surplus after natural sizing; default false (content-sized). */
   expand?: boolean;

@@ -135,11 +135,15 @@ Each `TableColumn<Row>` requires a unique `id`, `header` and pure synchronous
 | Option                         | Meaning / default                                                                      |
 | ------------------------------ | -------------------------------------------------------------------------------------- |
 | `width`                        | Fixed positive integer content width in terminal cells, excluding padding              |
-| `minWidth`, `maxWidth`, `grow` | Automatic sizing instead of `width`; minimum `1`, uncapped maximum, surplus weight `1` |
+| `minWidth`, `maxWidth`, `grow` | Automatic sizing instead of `width`; minimum `1`, maximum `10,000`, surplus weight `1` |
 | `align`                        | `"left"` (default), `"center"` or `"right"`                                            |
 | `overflow`                     | `"wrap"` (default) or `"ellipsis"`                                                     |
 | `priority`                     | Finite importance, default `0`; lower-priority columns hide first on narrow screens    |
 | `compare(a, b)`                | Optional row comparator for `sortRows`                                                 |
+
+Column widths (`width`, `minWidth`, `maxWidth`) must be integers from 1 to 10,000.
+`grow` accepts finite weights from 0 to 1,000, including fractions; zero disables
+surplus growth but still allows natural sizing.
 
 Columns restore when space returns. The first highest-priority column is always
 retained; if it cannot fit, a minimum-width notice replaces the table.
@@ -157,7 +161,9 @@ retained; if it cannot fit, a minimum-width notice replaces the table.
 | `theme`                           | Optional `TableTheme<Row>` styling callbacks (recipe below)                                                                 |
 | `window`                          | Optional `{ offset, maxHeight, keepVisible? }` whole-row viewport; indices are zero-based, height includes the entire table |
 
-`render(width): string[]` renders at a nonnegative integer terminal width.
+`render(width): string[]` renders at an integer terminal width from 0 to 10,000.
+`padding` also accepts integers from 0 to 10,000. Out-of-range sizing values throw
+`RangeError`.
 `getWindow(width)` returns `{ start, end, total, status }`, with half-open row
 bounds and status `"ready"`, `"too-narrow"` or `"hidden"`. Windowed rendering
 sizes columns from the full dataset; retain `start` as the next scroll offset.

@@ -4,7 +4,13 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { allocateWidths, requiredWidth, selectColumns, validateOptions } from "./layout.js";
+import {
+  allocateWidths,
+  MAX_WIDTH,
+  requiredWidth,
+  selectColumns,
+  validateOptions,
+} from "./layout.js";
 import { normalizeCellText } from "./cell-text.js";
 import type { TableMeasurement, TableOptions, TableWindowInfo } from "./types.js";
 
@@ -33,8 +39,8 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       window: { start: 0, end: 0, total: options.rows.length, status },
       hiddenColumns,
     });
-  if (!Number.isSafeInteger(width) || width < 0) {
-    throw new RangeError("Table render width must be a nonnegative safe integer.");
+  if (!Number.isInteger(width) || width < 0 || width > MAX_WIDTH) {
+    throw new RangeError(`Table render width must be an integer between 0 and ${MAX_WIDTH}.`);
   }
   validateOptions(options);
   if (width === 0 || options.columns.length === 0) {
@@ -67,7 +73,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   hiddenColumns = selection.hiddenColumns;
   const borderOverhead = glyphs ? columns.length + 1 : 0;
   const required = requiredWidth(columns, padding, !!glyphs);
-  if (required > BigInt(width)) {
+  if (required > width) {
     return unavailable("too-narrow", [ellipsize(`Needs width ${required}`, width)]);
   }
 
@@ -85,7 +91,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   const rows: string[][][] = [];
   for (const row of options.rows)
     rows.push(measure(columns.map(c => normalizeCellText(c.value(row)))));
-  const paddingOverhead = Number(required - requiredWidth(columns, 0) - BigInt(borderOverhead));
+  const paddingOverhead = required - requiredWidth(columns, 0) - borderOverhead;
   const contentBudget = width - paddingOverhead - borderOverhead;
   const message =
     options.rows.length === 0 ? normalizeCellText(options.emptyText ?? "No rows") : "";
