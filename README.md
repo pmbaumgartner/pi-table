@@ -220,6 +220,16 @@ When omitted, `handleInput` uses pi-tui's module-global bindings.
 Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 `onSelectionChange(row | null)`; they can also be assigned as properties.
 
+`onRemoved: "neighbor" | "clear"` controls selection when `setRows` or `setFilter`
+removes the selected ID. The default, `"neighbor"`, selects the row at the old
+position (or the last row). With `"clear"`, selection becomes `null` and
+`onSelectionChange(null)` fires. It stays cleared across subsequent updates,
+including clearing the filter or repopulating empty results, until `select(id)`
+or nonzero navigation selects a row. Navigation from a cleared selection starts
+at the first visible row; confirm does nothing until a row is selected.
+Both modes initially select the first row and preserve surviving IDs across
+updates and reordering.
+
 - `setRows(rows)` preserves selection by ID across replacement or reordering.
 - `setFilter(predicate | undefined)` filters the full row set or clears filtering.
 - `getSelected(): Row | null` and `select(id)` read/change the visible selection.
@@ -228,7 +238,7 @@ Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 - `pageUp()` and `pageDown()` move by the current fitted row capacity, clamping at boundaries.
   Programmatic navigation works even when unfocused, keeps selection visible, and
   fires `onSelectionChange` only when selection changes; empty results are a no-op.
-- `getPosition()` returns the one-based filtered `{ index, total }` (index 0 when empty).
+- `getPosition()` returns the one-based filtered `{ index, total }` (index 0 when no row is selected).
 - `setMaxVisible(count)` resizes the positive-integer row cap, preserving selection.
 - `setMaxHeight(lines)` resizes the entire component's line budget, preserving selection
   and recalculating row capacity and paging after resizing, row updates or filtering.

@@ -437,6 +437,82 @@ test("empty results cancel but never confirm; callbacks observe committed state 
   assert.equal(picker.getSelected(), rows[2]);
 });
 
+test("removal policies preserve surviving IDs and choose the configured fallback", () => {
+  for (const onRemoved of [undefined, "neighbor", "clear"]) {
+    for (const update of ["rows", "filter"]) {
+      const changes = [];
+      const picker = make({ onRemoved, onSelectionChange: row => changes.push(row) });
+      assert.equal(picker.getSelected(), rows[0]);
+      picker.select("d");
+      picker.setRows([...rows].reverse());
+      picker.setFilter(row => row.id !== "a");
+      assert.equal(picker.getSelected(), rows[3], "surviving IDs keep selection");
+      assert.deepEqual(changes, [rows[3]]);
+      if (update === "rows") picker.setRows(rows.filter(row => row.id !== "d").reverse());
+      else picker.setFilter(row => row.id !== "a" && row.id !== "d");
+      const expected = onRemoved === "clear" ? null : rows[2];
+      assert.equal(picker.getSelected(), expected);
+      assert.deepEqual(changes, [rows[3], expected]);
+
+      picker.select("b");
+      picker.setRows([rows[6]]); // Old position is past the end: neighbor clamps to last row.
+      assert.equal(picker.getSelected(), onRemoved === "clear" ? null : rows[6]);
+    }
+  }
+});
+
+test("cleared selection stays unconfirmed across updates until explicit navigation", () => {
+  for (const navigate of [
+    picker => picker.handleInput("\x1b[A"),
+    picker => picker.handleInput("\x1b[B"),
+    picker => picker.pageUp(),
+    picker => picker.pageDown(),
+    picker => picker.select("g"),
+  ]) {
+    const changes = [],
+      chosen = [];
+    const picker = make({
+      onRemoved: "clear",
+      onSelectionChange: row => {
+        assert.equal(picker.getSelected(), row, "callback sees committed selection");
+        changes.push(row);
+      },
+      onSelect: row => chosen.push(row),
+    });
+    picker.setRows([]);
+    picker.setRows([rows[6]]);
+    picker.setFilter(() => false);
+    picker.setFilter(undefined);
+    picker.setMaxVisible(1);
+    assert.equal(picker.getSelected(), null);
+    assert.deepEqual(changes, [null], "clearing emits once, updates do not reselect");
+    assert.deepEqual(picker.getPosition(), { index: 0, total: 1 });
+    assert.deepEqual(picker.getNavigationState(), {
+      canMoveUp: true,
+      canMoveDown: true,
+      canPageUp: true,
+      canPageDown: true,
+      canConfirm: false,
+      hasMoreRows: false,
+    });
+    assert.ok(plain(picker).every(line => !line.startsWith("→ ")));
+    picker.handleInput("\r");
+    assert.deepEqual(chosen, []);
+    picker.moveBy(0);
+    assert.equal(picker.getSelected(), null);
+    navigate(picker);
+    assert.equal(picker.getSelected(), rows[6]);
+    assert.deepEqual(changes, [null, rows[6]]);
+    picker.handleInput("\r");
+    assert.deepEqual(chosen, [rows[6]]);
+    picker.setRows([rows[6], rows[0]]);
+    assert.equal(picker.getSelected(), rows[6]);
+  }
+  const initiallyEmpty = make({ rows: [], onRemoved: "clear" });
+  initiallyEmpty.setRows(rows);
+  assert.equal(initiallyEmpty.getSelected(), rows[0], "initial population still selects first row");
+});
+
 test("invalid ID or predicate updates preserve current rows and selection", () => {
   const picker = make();
   picker.select("b");

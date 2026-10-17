@@ -25,6 +25,8 @@ export interface SelectTableOptions<Row> extends Omit<
   onSelect?: (row: Row) => void;
   onCancel?: () => void;
   onSelectionChange?: (row: Row | null) => void;
+  /** When a selected ID disappears, choose its neighbor (default) or clear until navigation. */
+  onRemoved?: "neighbor" | "clear";
 }
 
 export interface SelectTableNavigationState {
@@ -48,6 +50,7 @@ export class SelectTable<Row> implements Component {
   private visible: Entry<Row>[] = [];
   private filter: ((row: Row) => boolean) | undefined;
   private index = -1;
+  private selectionCleared = false;
   private offset = 0;
   private columns: readonly TableColumn<Row>[];
   private tableTheme: TableTheme<Row>;
@@ -119,11 +122,20 @@ export class SelectTable<Row> implements Component {
     const visible = filter ? entries.filter(entry => filter(entry.row)) : entries.slice();
     const previous = this.visible[this.index];
     const retained = previous ? visible.findIndex(entry => entry.id === previous.id) : -1;
-    const index = retained >= 0 ? retained : Math.min(Math.max(0, this.index), visible.length - 1);
+    const cleared =
+      retained < 0 &&
+      (this.selectionCleared || (previous !== undefined && this.options.onRemoved === "clear"));
+    const index =
+      retained >= 0
+        ? retained
+        : cleared
+          ? -1
+          : Math.min(Math.max(0, this.index), visible.length - 1);
     this.entries = entries;
     this.visible = visible;
     this.filter = filter;
     this.index = index;
+    this.selectionCleared = cleared;
     this.table.setRows(visible.map(entry => entry.row));
     this.keepVisible();
     const current = visible[index];
@@ -132,7 +144,7 @@ export class SelectTable<Row> implements Component {
     }
   }
 
-  /** Preserve the selected ID; otherwise choose the row at its old position, or the last row. */
+  /** Preserve the selected ID; otherwise apply onRemoved (neighbor by default). */
   setRows(rows: readonly Row[]): void {
     const ids = new Set<string>();
     const entries = rows.map(row => {
@@ -168,6 +180,10 @@ export class SelectTable<Row> implements Component {
     }
     const total = this.visible.length;
     if (!total) return;
+    if (this.index < 0) {
+      if (delta !== 0) this.moveTo(0);
+      return;
+    }
     const index = wrap
       ? (((this.index + (delta % total)) % total) + total) % total
       : Math.max(0, Math.min(total - 1, this.index + delta));
@@ -187,6 +203,7 @@ export class SelectTable<Row> implements Component {
   private moveTo(index: number): void {
     if (index === this.index || this.visible.length === 0) return;
     this.index = index;
+    this.selectionCleared = false;
     this.keepVisible();
     this.onSelectionChange?.(this.getSelected());
   }
@@ -240,7 +257,7 @@ export class SelectTable<Row> implements Component {
     this.keepVisible();
   }
 
-  /** One-based position within the filtered rows, or zero for an empty result. */
+  /** One-based position within filtered rows, or zero when there is no selection. */
   getPosition(): { index: number; total: number } {
     return { index: this.index + 1, total: this.visible.length };
   }
@@ -248,11 +265,11 @@ export class SelectTable<Row> implements Component {
   getNavigationState(): SelectTableNavigationState {
     const active = this.focused && this.visible.length > 0 && this.rowCapacity() > 0;
     return {
-      canMoveUp: active && this.visible.length > 1,
-      canMoveDown: active && this.visible.length > 1,
-      canPageUp: active && this.index > 0,
+      canMoveUp: active && (this.index < 0 || this.visible.length > 1),
+      canMoveDown: active && (this.index < 0 || this.visible.length > 1),
+      canPageUp: active && this.index !== 0,
       canPageDown: active && this.index < this.visible.length - 1,
-      canConfirm: active,
+      canConfirm: active && this.index >= 0,
       hasMoreRows: this.visible.length > this.rowCapacity(),
     };
   }
