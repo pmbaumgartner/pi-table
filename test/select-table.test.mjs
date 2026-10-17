@@ -188,6 +188,115 @@ test("wrap, page, synchronous confirm/cancel and navigation state use configured
   }
 });
 
+test("injected bindings replace defaults without changing the global manager", () => {
+  const global = getKeybindings();
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.up": "u",
+    "tui.select.down": "d",
+    "tui.select.pageUp": "b",
+    "tui.select.pageDown": "f",
+    "tui.select.confirm": "y",
+    "tui.select.cancel": "x",
+  });
+  const chosen = [];
+  let cancelled = 0;
+  const picker = make({
+    keybindings: keys,
+    onSelect: row => chosen.push(row),
+    onCancel: () => cancelled++,
+  });
+  for (const key of ["\x1b[A", "\x1b[B", "\x1b[5~", "\x1b[6~", "\r", "\x1b"]) {
+    picker.handleInput(key);
+    assert.equal(picker.getSelected(), rows[0]);
+  }
+  assert.deepEqual(chosen, []);
+  assert.equal(cancelled, 0);
+  for (const [key, index] of [
+    ["u", 6],
+    ["d", 0],
+    ["f", 3],
+    ["b", 0],
+  ]) {
+    picker.handleInput(key);
+    assert.equal(picker.getSelected(), rows[index]);
+  }
+  picker.handleInput("y");
+  picker.handleInput("x");
+  assert.deepEqual(chosen, [rows[0]]);
+  assert.equal(cancelled, 1);
+  assert.equal(getKeybindings(), global);
+  const fallback = make();
+  fallback.handleInput("\x1b[B");
+  assert.equal(fallback.getSelected(), rows[1]);
+});
+
+test("programmatic navigation matches keyboard wrapping, clamped pages, callbacks and viewport", () => {
+  const changes = [],
+    keyboardChanges = [];
+  const picker = make({ onSelectionChange: row => changes.push(row) });
+  const keyboard = make({ onSelectionChange: row => keyboardChanges.push(row) });
+  const moves = [
+    [() => picker.moveBy(-1), "\x1b[A"],
+    [() => picker.moveBy(1), "\x1b[B"],
+    [() => picker.pageDown(), "\x1b[6~"],
+    [() => picker.pageDown(), "\x1b[6~"],
+    [() => picker.pageDown(), "\x1b[6~"],
+    [() => picker.pageUp(), "\x1b[5~"],
+    [() => picker.pageUp(), "\x1b[5~"],
+    [() => picker.pageUp(), "\x1b[5~"],
+  ];
+  for (const [move, key] of moves) {
+    move();
+    keyboard.handleInput(key);
+    assert.equal(picker.getSelected(), keyboard.getSelected());
+    assert.deepEqual(changes, keyboardChanges);
+    assert.deepEqual(plain(picker), plain(keyboard));
+  }
+  assert.deepEqual(changes, [rows[6], rows[0], rows[3], rows[6], rows[3], rows[0]]);
+});
+
+test("direct movement handles deltas, filtering, resized pages and unfocused or empty tables", () => {
+  const changes = [];
+  const picker = make({ onSelectionChange: row => changes.push(row) });
+  picker.setFilter(row => row.id >= "c");
+  picker.focused = false;
+  picker.moveBy(-11);
+  assert.equal(picker.getSelected(), rows[6]);
+  picker.moveBy(12);
+  assert.equal(picker.getSelected(), rows[3]);
+  picker.moveBy(100, { wrap: false });
+  assert.equal(picker.getSelected(), rows[6]);
+  picker.moveBy(-100, { wrap: false });
+  assert.equal(picker.getSelected(), rows[2]);
+  picker.setMaxVisible(2);
+  picker.pageDown();
+  assert.equal(picker.getSelected(), rows[4]);
+  assert.match(plain(picker).join("\n"), /• eeeee/);
+  picker.pageUp();
+  assert.equal(picker.getSelected(), rows[2]);
+  const before = changes.length;
+  picker.moveBy(0);
+  picker.pageUp();
+  assert.equal(changes.length, before);
+  for (const delta of [NaN, Infinity, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => picker.moveBy(delta), /safe integer/);
+    assert.equal(picker.getSelected(), rows[2]);
+  }
+  picker.setRows([rows[2]]);
+  const singletonChanges = changes.length;
+  picker.moveBy(1);
+  picker.pageDown();
+  picker.pageUp();
+  assert.equal(changes.length, singletonChanges);
+  picker.setRows([]);
+  const emptyChanges = changes.length;
+  picker.moveBy(-1);
+  picker.pageUp();
+  picker.pageDown();
+  assert.equal(picker.getSelected(), null);
+  assert.equal(changes.length, emptyChanges);
+});
+
 test("selection follows IDs through sort, replacement, filtering and defined removal neighbors", () => {
   const changes = [];
   const picker = make({ onSelectionChange: row => changes.push(row) });

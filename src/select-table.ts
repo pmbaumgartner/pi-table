@@ -2,6 +2,7 @@ import {
   getKeybindings,
   truncateToWidth,
   type Component,
+  type KeybindingsManager,
   type SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { normalizeCellText } from "./cell-text.js";
@@ -17,6 +18,8 @@ export interface SelectTableOptions<Row> extends Omit<
   /** Stable, unique, nonempty IDs. Order and IDs are snapshotted; row references are retained. */
   getRowId: (row: Row) => string;
   selectTheme: SelectListTheme;
+  /** Host bindings take precedence over the module-global manager when supplied. */
+  keybindings?: Pick<KeybindingsManager, "matches">;
   onSelect?: (row: Row) => void;
   onCancel?: () => void;
   onSelectionChange?: (row: Row | null) => void;
@@ -144,6 +147,29 @@ export class SelectTable<Row> implements Component {
     if (index >= 0) this.moveTo(index);
   }
 
+  /** Move within filtered rows; wrap by default, or clamp with wrap: false. Ignores focus. */
+  moveBy(delta: number, { wrap = true }: { wrap?: boolean } = {}): void {
+    if (!Number.isSafeInteger(delta)) {
+      throw new RangeError("SelectTable movement delta must be a safe integer.");
+    }
+    const total = this.visible.length;
+    if (!total) return;
+    const index = wrap
+      ? (((this.index + (delta % total)) % total) + total) % total
+      : Math.max(0, Math.min(total - 1, this.index + delta));
+    this.moveTo(index);
+  }
+
+  /** Move one viewport toward the first row, clamping at the boundary. Ignores focus. */
+  pageUp(): void {
+    this.moveBy(-this.options.maxVisible, { wrap: false });
+  }
+
+  /** Move one viewport toward the last row, clamping at the boundary. Ignores focus. */
+  pageDown(): void {
+    this.moveBy(this.options.maxVisible, { wrap: false });
+  }
+
   private moveTo(index: number): void {
     if (index === this.index || this.visible.length === 0) return;
     this.index = index;
@@ -186,16 +212,15 @@ export class SelectTable<Row> implements Component {
 
   handleInput(data: string): void {
     if (!this.focused) return;
-    const kb = getKeybindings();
-    const total = this.visible.length;
+    const kb = this.options.keybindings ?? getKeybindings();
     if (kb.matches(data, "tui.select.up")) {
-      if (total) this.moveTo((this.index + total - 1) % total);
+      this.moveBy(-1);
     } else if (kb.matches(data, "tui.select.down")) {
-      if (total) this.moveTo((this.index + 1) % total);
+      this.moveBy(1);
     } else if (kb.matches(data, "tui.select.pageUp")) {
-      if (total) this.moveTo(Math.max(0, this.index - this.options.maxVisible));
+      this.pageUp();
     } else if (kb.matches(data, "tui.select.pageDown")) {
-      if (total) this.moveTo(Math.min(total - 1, this.index + this.options.maxVisible));
+      this.pageDown();
     } else if (kb.matches(data, "tui.select.confirm")) {
       const selected = this.visible[this.index];
       if (selected) this.onSelect?.(selected.row);

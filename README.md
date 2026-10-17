@@ -88,7 +88,7 @@ export default function (pi: ExtensionAPI) {
     description: "Choose a task",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return;
-      const chosen = await ctx.ui.custom<Task | undefined>((tui, _theme, _keys, done) => {
+      const chosen = await ctx.ui.custom<Task | undefined>((tui, _theme, keys, done) => {
         const tableTheme = {
           header: (text: string) => ctx.ui.theme.style(text, { bold: true }),
           border: (text: string) => ctx.ui.theme.fg("border", text),
@@ -103,6 +103,7 @@ export default function (pi: ExtensionAPI) {
           maxVisible: 5,
           theme: tableTheme,
           selectTheme: getSelectListTheme(),
+          keybindings: keys,
           onSelect: row => done(row),
           onCancel: () => done(undefined),
         });
@@ -201,12 +202,20 @@ external mutations or theme changes; invalidation alone does not request a redra
 `new SelectTable<Row>(options)` takes table options except `window` and
 `showRowSeparators`, plus required `getRowId(row)`, positive integer `maxVisible`
 and pi-tui `selectTheme`. IDs must be unique nonempty strings.
+Pass optional `keybindings: Pick<KeybindingsManager, "matches">` from the host's
+`ctx.ui.custom` callback to use its active bindings, including in symlinked installs.
+When omitted, `handleInput` uses pi-tui's module-global bindings.
 Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 `onSelectionChange(row | null)`; they can also be assigned as properties.
 
 - `setRows(rows)` preserves selection by ID across replacement or reordering.
 - `setFilter(predicate | undefined)` filters the full row set or clears filtering.
 - `getSelected(): Row | null` and `select(id)` read/change the visible selection.
+- `moveBy(delta, { wrap?: boolean }?)` moves by a safe-integer delta through filtered
+  rows, wrapping by default; `{ wrap: false }` clamps at the first/last row.
+- `pageUp()` and `pageDown()` move by the current `maxVisible`, clamping at boundaries.
+  Programmatic navigation works even when unfocused, keeps selection visible, and
+  fires `onSelectionChange` only when selection changes; empty results are a no-op.
 - `getPosition()` returns the one-based filtered `{ index, total }` (index 0 when empty).
 - `setMaxVisible(count)` resizes the positive-integer row viewport, preserving selection.
 - `render(width)`, `measure(width)`, `handleInput(data)`, `invalidate()`,
