@@ -15,6 +15,12 @@ import {
 } from "./cell-text.js";
 import type { TableMeasurement, TableOptions, TableWindowInfo } from "./types.js";
 
+/** Only presentation changes can reuse a prepared layout. */
+type TablePresentation<Row> = {
+  theme: TableOptions<Row>["theme"];
+  window: TableOptions<Row>["window"];
+};
+
 function ellipsize(text: string, width: number): string {
   // Pi truncation adds SGR resets even to plain input; measurement stays literal.
   return normalizeCellText(truncateToWidth(text, width));
@@ -22,11 +28,13 @@ function ellipsize(text: string, width: number): string {
 
 /** Prepare full-dataset sizing once; style and emit only the requested row window. */
 export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
+  const { rows: sourceRows, showRowSeparators } = options;
   let hiddenColumns: TableMeasurement["hiddenColumns"] = [];
   const unavailable =
-    (status: TableWindowInfo["status"], lines: string[]) => (presentation: TableOptions<Row>) => ({
+    (status: TableWindowInfo["status"], lines: string[]) =>
+    (presentation: TablePresentation<Row>) => ({
       lines: presentation.window && lines.length > presentation.window.maxHeight ? [] : lines,
-      window: { start: 0, end: 0, total: options.rows.length, status },
+      window: { start: 0, end: 0, total: sourceRows.length, status },
       hiddenColumns,
     });
   if (!Number.isInteger(width) || width < 0 || width > MAX_WIDTH) {
@@ -129,14 +137,16 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   const heights = wrappedRows.map(rowHeight);
   const headerHeight = wrappedHeader ? rowHeight(wrappedHeader) : 0;
   const overhead = headerHeight + (glyphs ? 2 + (header && rows.length ? 1 : 0) : 0);
-  const separator = options.showRowSeparators ? 1 : 0;
+  const separator = showRowSeparators ? 1 : 0;
 
   return (
-    options: TableOptions<Row>,
+    presentation: TablePresentation<Row>,
   ): { lines: string[]; window: TableWindowInfo } & TableMeasurement => {
-    let start = Math.min(options.window?.offset ?? 0, Math.max(0, rows.length - 1));
-    const budget = options.window ? Math.max(0, options.window.maxHeight - overhead) : Infinity;
-    const target = options.window?.keepVisible;
+    let start = Math.min(presentation.window?.offset ?? 0, Math.max(0, rows.length - 1));
+    const budget = presentation.window
+      ? Math.max(0, presentation.window.maxHeight - overhead)
+      : Infinity;
+    const target = presentation.window?.keepVisible;
     if (target !== undefined && target < rows.length) {
       if (target < start) start = target;
       else {
@@ -157,11 +167,11 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       end++;
     }
     const window: TableWindowInfo = { start, end, total: rows.length, status: "ready" };
-    if (options.window && overhead > options.window.maxHeight)
+    if (presentation.window && overhead > presentation.window.maxHeight)
       return { lines: [], window, hiddenColumns };
 
     const styleBorder = (text: string): string =>
-      text && options.theme?.border ? options.theme.border(text) : text;
+      text && presentation.theme?.border ? presentation.theme.border(text) : text;
     const vertical = styleBorder(glyphs?.vertical ?? "");
     const gap = " ".repeat(glyphs || widths.length > 1 ? padding : 0);
     const edge = glyphs ? gap : "";
@@ -229,19 +239,21 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     };
 
     if (header) {
-      appendRow(wrappedHeader!, (segment, columnId) => options.theme?.header?.(segment, columnId));
+      appendRow(wrappedHeader!, (segment, columnId) =>
+        presentation.theme?.header?.(segment, columnId),
+      );
       if (rows.length > 0 && glyphs) rule("middle");
     }
     for (let rowIndex = start; rowIndex < end; rowIndex++) {
       const cells = wrappedRows[rowIndex]!;
-      if (rowIndex > start && options.showRowSeparators) rule("middle");
-      const row = options.rows[rowIndex]!;
+      if (rowIndex > start && showRowSeparators) rule("middle");
+      const row = sourceRows[rowIndex]!;
       const context = (columnId: string) => ({ row, rowIndex, columnId });
       appendRow(
         cells,
-        (segment, columnId) => options.theme?.cell?.(segment, context(columnId)),
-        options.theme?.span
-          ? (text, token, columnId) => options.theme!.span!(text, token, context(columnId))
+        (segment, columnId) => presentation.theme?.cell?.(segment, context(columnId)),
+        presentation.theme?.span
+          ? (text, token, columnId) => presentation.theme!.span!(text, token, context(columnId))
           : undefined,
       );
     }
@@ -250,7 +262,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       for (const line of messageLines) {
         const text = edge + ellipsize(line, interiorWidth - edge.length);
         const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
-        const styled = options.theme?.emptyText?.(segment);
+        const styled = presentation.theme?.emptyText?.(segment);
         output.push(vertical + (styled ?? segment) + vertical);
       }
     }
@@ -264,7 +276,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       return sliceByColumn(normalizeCellText(line), 0, width, true);
     });
     return {
-      lines: options.window && lines.length > options.window.maxHeight ? [] : lines,
+      lines: presentation.window && lines.length > presentation.window.maxHeight ? [] : lines,
       window,
       hiddenColumns,
     };

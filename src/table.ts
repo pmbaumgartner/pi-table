@@ -34,7 +34,10 @@ export class Table<Row> implements Component {
       this.prepared = { width, render };
       this.cache = undefined;
     }
-    return (this.cache ??= this.prepared.render(this.options));
+    return (this.cache ??= this.prepared.render({
+      theme: this.options.theme,
+      window: this.options.window,
+    }));
   }
 
   render = (width: number): string[] => this.layout(width).lines.slice();

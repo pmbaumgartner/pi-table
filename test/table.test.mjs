@@ -354,7 +354,7 @@ test("keepVisible scrolls minimally in both directions and never clips oversized
   }
 });
 
-test("offscreen rows determine stable widths and window changes reuse accessors", () => {
+test("offscreen rows determine stable widths and window/theme changes reuse accessors", () => {
   let calls = 0;
   const contexts = [];
   const rows = ["a", "bb", "longest"];
@@ -388,6 +388,16 @@ test("offscreen rows determine stable widths and window changes reuse accessors"
   assert.deepEqual(contexts, [{ row: rows[1], rowIndex: 1, columnId: "x" }]);
   table.setWindow({ offset: 2, maxHeight: 1 });
   assert.deepEqual(table.render(12), ["longest"]);
+  assert.equal(calls, 3);
+  contexts.length = 0;
+  table.setTheme({
+    cell: (text, context) => {
+      contexts.push(context);
+      return `\x1b[32m${text}\x1b[39m`;
+    },
+  });
+  assert.deepEqual(table.render(12), ["\x1b[32mlongest\x1b[39m"]);
+  assert.deepEqual(contexts, [{ row: rows[2], rowIndex: 2, columnId: "x" }]);
   assert.equal(calls, 3);
 });
 
