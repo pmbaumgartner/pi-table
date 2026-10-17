@@ -41,12 +41,48 @@ and supply a durable file/resource reference; do not truncate data in a renderer
 ## Preview and expansion
 
 Collapsed: target (`Todos list`), final/partial/failure result state, total and done
-counts, then a table header and at most five physical table lines. Long values wrap
-and explicit newlines are retained, so even one very long todo stays bounded.
-When table lines remain, a muted `... (N more lines, ctrl+o to expand)` footer
+counts, then a table header and at most five physical data lines. Long values wrap
+and explicit newlines are retained. Table windows include only **whole rows**:
+a wrapped todo that cannot fit is omitted entirely, even if it is the first row.
+The preview can therefore leave some or all of its data-line budget unused.
+When todos remain, a muted `... (N more todos, ctrl+o to expand)` footer
 uses `keyHint("app.tools.expand", "to expand")` to follow Pi's configured binding.
-The count is the exact number of remaining rendered table lines at the current
-width, not a row count. Small and empty results have no omission/shortening footer.
+The count is omitted dataset rows, not physical lines. Small results that fit
+and empty results have no omission/shortening footer.
+
+Set `window` when constructing the table, and read `getWindow()` at the same
+width used for rendering (the example starts at offset zero):
+
+```ts
+const table = new Table<Todo>({
+  rows,
+  columns,
+  ...(expanded ? {} : { window: { offset: 0, maxHeight: 1 + previewLineLimit } }),
+});
+// Inside render(width):
+const lines = table.render(width);
+const { end, total } = table.getWindow(width);
+if (end < total) {
+  lines.push(
+    truncateToWidth(
+      theme.fg(
+        "muted",
+        `... (${total - end} more todos, ${keyHint("app.tools.expand", "to expand")})`,
+      ),
+      width,
+    ),
+  );
+}
+```
+
+Here `maxHeight` budgets the **entire table**, including its one-line header;
+summary, hidden-column notice, and omission footer are outside that budget.
+`getWindow()` reports half-open row bounds `{ start, end, total, status }`, not
+line counts. Table sizes columns using all supplied rows, so do not pre-slice
+rows or rendered lines. Expansion omits `window` to show all rows; a retained
+component can instead use `table.setWindow(undefined)`. Re-read the metadata
+after resizing because wrapping changes how many complete rows fit. See the
+[Table options](../README.md#table-options) for window options.
 
 Expanded using Pi's tools-expand binding (default Ctrl+O): **all rows and full
 values of visible columns**, including multiline text and long IDs, with wrapping rather than ellipsis

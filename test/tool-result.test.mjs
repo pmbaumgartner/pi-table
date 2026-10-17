@@ -34,27 +34,54 @@ const view = (d = details, expanded = false, partial = false, failed = false, fa
 const plainLines = (component, width = 80) => component.render(width).map(stripTerminalSequences);
 const plain = (component, width = 80) => plainLines(component, width).join("\n");
 
-test("collapsed outcome and capped wrapped preview use Pi's exact remaining-line hint", () => {
-  const before = JSON.stringify(details);
+test("collapsed outcome and whole-row preview use Pi's exact remaining-todo hint", () => {
+  const previewDetails = {
+    action: "list",
+    todos: todos.map(row => ({ ...row, text: `Unique${row.id} full\nvalue end${row.id}` })),
+  };
+  const before = JSON.stringify(previewDetails);
   for (const width of [80, 60]) {
-    const collapsed = plainLines(view(), width);
-    const expanded = plainLines(view(details, true), width);
-    const limit = 2 + previewLineLimit; // summary and table header
+    const collapsed = plainLines(view(previewDetails), width);
+    const expanded = plainLines(view(previewDetails, true), width);
+    // Two complete two-line todos fit; the unused fifth line cannot fit the next todo.
+    const visibleTodos = Math.floor(previewLineLimit / 2);
+    const limit = 2 + visibleTodos * 2; // summary and table header
     assert.match(collapsed[0], /Todos list: Done · 8 todos · 3 done/);
     assert.match(collapsed[1], /ID.*Todo.*State/);
     assert.deepEqual(collapsed.slice(0, limit), expanded.slice(0, limit));
     assert.equal(collapsed.length, limit + 1);
     assert.equal(
       collapsed.at(-1),
-      `... (${expanded.length - limit} more lines, ${stripTerminalSequences(keyHint("app.tools.expand", "to expand"))})`,
+      `... (${previewDetails.todos.length - visibleTodos} more todos, ${stripTerminalSequences(keyHint("app.tools.expand", "to expand"))})`,
     );
     assert.ok(collapsed.every(line => visibleWidth(line) <= width));
-    assert.match(expanded.join("\n"), /Unique7/);
-    assert.match(expanded.join("\n"), /end7/);
-    assert.equal((expanded.join("").match(/界/g) ?? []).length, 800);
-    assert.doesNotMatch(expanded.join("\n"), /more lines|omitted|shortened/);
+    assert.match(expanded.join("\n"), /Unique8/);
+    assert.match(expanded.join("\n"), /end8/);
+    assert.doesNotMatch(expanded.join("\n"), /more todos|omitted|shortened/);
   }
-  assert.equal(JSON.stringify(details), before);
+  assert.equal(JSON.stringify(previewDetails), before);
+});
+
+test("oversized todos stay whole and remaining-row counts refresh on resize", () => {
+  const d = { action: "list", todos: [{ id: 1, text: "界".repeat(100), done: false }] };
+  const collapsed = view(d);
+  for (const width of [80, 20, 80]) {
+    const lines = plainLines(collapsed, width);
+    const expanded = plainLines(view(d, true), width);
+    if (width === 20) {
+      assert.equal(lines.length, 3); // summary, header, omission footer; no partial row
+      assert.doesNotMatch(lines.join("\n"), /界/);
+      assert.match(lines.at(-1), /^\.\.\. \(1 more todos/);
+    } else {
+      assert.deepEqual(lines, expanded);
+      assert.doesNotMatch(lines.join("\n"), /more todos/);
+    }
+    assert.equal((expanded.join("").match(/界/g) ?? []).length, 100);
+  }
+  const expanded = plain(view(details, true));
+  assert.match(expanded, /Unique7/);
+  assert.match(expanded, /end7/);
+  assert.equal((expanded.match(/界/g) ?? []).length, 800);
 });
 
 test("expand hint follows the configured host binding", () => {
@@ -75,7 +102,7 @@ test("short and empty results have no false omission or shortening notices in ei
     for (const width of [80, 60, 200]) {
       const output = plain(small, width);
       assert.match(output, /Ship it Open/);
-      assert.doesNotMatch(output, /more lines|omitted|shortened/);
+      assert.doesNotMatch(output, /more todos|omitted|shortened/);
       assert.equal(small.render(width).length, 3);
     }
     assert.match(plain(view({ action: "list", todos: [] }, expanded)), /No todos/);

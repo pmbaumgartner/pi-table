@@ -64,6 +64,8 @@ export function todoResultView(
     rows,
     columns,
     emptyText: "No todos",
+    // The budget includes the header; windows never split a wrapped todo.
+    ...(expanded ? {} : { window: { offset: 0, maxHeight: 1 + previewLineLimit } }),
     theme: {
       header: text => theme.style(text, { bold: true }),
       border: text => theme.fg("border", text),
@@ -76,11 +78,11 @@ export function todoResultView(
       const width = Math.min(100, available);
       if (width <= 0) return [];
       const line = (text: string) => truncateToWidth(text, width);
-      const moreLines = (count: number) =>
+      const more = (count: number, unit: "lines" | "todos") =>
         line(
           theme.fg(
             "muted",
-            `... (${count} more lines, ${keyHint("app.tools.expand", "to expand")})`,
+            `... (${count} more ${unit}, ${keyHint("app.tools.expand", "to expand")})`,
           ),
         );
       const lines = [
@@ -99,20 +101,17 @@ export function todoResultView(
         ).render(width);
         lines.push(...(expanded ? errorLines : errorLines.slice(0, previewLineLimit)));
         if (!expanded && errorLines.length > previewLineLimit)
-          lines.push(moreLines(errorLines.length - previewLineLimit));
+          lines.push(more(errorLines.length - previewLineLimit, "lines"));
       }
       if (d) {
-        const tableLines = table.render(width);
-        // Keep the header plus bounded physical lines, even for one long todo.
-        const limit = 1 + previewLineLimit;
-        lines.push(...(expanded ? tableLines : tableLines.slice(0, limit)));
+        lines.push(...table.render(width));
+        const { end, total } = table.getWindow(width);
         const hidden = table.measure(width).hiddenColumns;
         const notice = hidden.length
           ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
           : undefined;
         if (notice) lines.push(line(theme.fg("muted", notice)));
-        if (!expanded && tableLines.length > limit)
-          lines.push(moreLines(tableLines.length - limit));
+        if (end < total) lines.push(more(total - end, "todos"));
       }
       return lines;
     },
