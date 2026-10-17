@@ -157,6 +157,7 @@ Each `TableColumn<Row>` requires a unique `id`, `header` and pure synchronous
 | `shrink`                       | Automatic sizing only: `false` preserves natural content width (capped by `maxWidth`); default `true` |
 | `align`                        | `"left"` (default), `"center"` or `"right"`                                                           |
 | `overflow`                     | `"wrap"` (default) or `"ellipsis"`                                                                    |
+| `label`                        | Disclosure/accessibility text, default `header`; displayed headers and sizing are unchanged           |
 | `priority`                     | Finite importance, default `0`; lower-priority columns hide first on narrow screens                   |
 | `compare(a, b)`                | Optional row comparator for `sortRows`                                                                |
 
@@ -166,7 +167,10 @@ surplus growth but still allows natural sizing.
 
 Columns restore when space returns. The first highest-priority column is always
 retained; if it cannot fit, a minimum-width notice replaces the table.
-`measure(width).hiddenColumns` returns `{ id, header }[]` for screen-owned disclosure.
+`measure(width).hiddenColumns` returns `{ id, header, label }[]` for screen-owned disclosure.
+Use `label` for notices and accessible descriptions (for example, `header: "P",
+label: "Priority"`). Omitted labels fall back to the original `header`; `header`
+remains unchanged.
 
 Use `shrink: false` for identity columns such as refs, IDs and filenames. Their
 natural width (the widest visible header or explicit cell line across all rows,

@@ -1,4 +1,4 @@
-import type { TableColumn, TableOptions } from "./types.js";
+import type { TableColumn, TableMeasurement, TableOptions } from "./types.js";
 
 export const MAX_WIDTH = 10_000;
 const MAX_GROW = 1_000;
@@ -79,7 +79,7 @@ export function selectColumns<Row>(
   width: number,
   padding: number,
   bordered: boolean,
-): { columns: readonly TableColumn<Row>[]; hiddenColumns: { id: string; header: string }[] } {
+): { columns: readonly TableColumn<Row>[] } & TableMeasurement {
   const ranked = columns.map((column, index) => ({ column, index }));
   ranked.sort((a, b) => {
     const left = a.column.priority ?? 0;
@@ -95,7 +95,9 @@ export function selectColumns<Row>(
   }
   return {
     columns: selected,
-    hiddenColumns: columns.filter(c => hidden.has(c.id)).map(({ id, header }) => ({ id, header })),
+    hiddenColumns: columns
+      .filter(c => hidden.has(c.id))
+      .map(({ id, header, label }) => ({ id, header, label: label ?? header })),
   };
 }
 

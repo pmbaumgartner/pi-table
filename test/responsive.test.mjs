@@ -25,8 +25,8 @@ test("priority drops and restores columns at exact minima including gaps", () =>
   }
   const info = table.measure(8);
   assert.deepEqual(info.hiddenColumns, [
-    { id: "a", header: "A" },
-    { id: "c", header: "C" },
+    { id: "a", header: "A", label: "A" },
+    { id: "c", header: "C", label: "C" },
   ]);
   info.hiddenColumns[0].header = "corrupted";
   info.hiddenColumns.push({ id: "b", header: "bad" });
@@ -34,6 +34,24 @@ test("priority drops and restores columns at exact minima including gaps", () =>
   assert.equal(table.measure(8).hiddenColumns[0].header, "A");
   assert.equal(table.getWindow(3).status, "too-narrow");
   assert.deepEqual(table.render(3), ["..."]);
+});
+
+test("disclosure labels preserve compact headers and refresh after column replacement", () => {
+  const columns = [
+    { id: "task", header: "Task", minWidth: 4, priority: 1, value: () => "work" },
+    { id: "priority", header: "P", label: "Priority", shrink: false, value: () => "1" },
+  ];
+  const table = new Table({ columns, rows: [null] });
+  assert.deepEqual(table.render(6), ["Task P", "work 1"]);
+  assert.deepEqual(table.measure(6).hiddenColumns, []);
+  const info = table.measure(4);
+  assert.deepEqual(info.hiddenColumns, [{ id: "priority", header: "P", label: "Priority" }]);
+  assert.deepEqual(table.render(4), ["Task", "work"]);
+  info.hiddenColumns[0].label = "corrupted";
+  assert.equal(table.measure(4).hiddenColumns[0].label, "Priority");
+
+  table.setColumns(columns.map(c => ({ ...c, label: undefined })));
+  assert.deepEqual(table.measure(4).hiddenColumns, [{ id: "priority", header: "P", label: "P" }]);
 });
 
 test("equal priorities drop rightmost first and keep the first primary", () => {

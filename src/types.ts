@@ -23,6 +23,8 @@ export interface RowSortOptions {
 interface ColumnDefinition<Row> {
   id: string;
   header: string;
+  /** Disclosure/accessibility text, defaulting to header; does not affect rendering. */
+  label?: string;
   /** Finite importance, default 0. Lower drops first; ties drop rightmost first.
    * The first highest-priority column is primary and is never dropped. */
   priority?: number;
@@ -111,8 +113,8 @@ export interface TableOptions<Row> {
 
 /** Responsive metadata at the exact width passed to render; no disclosure line is added. */
 export interface TableMeasurement {
-  /** Hidden columns in definition order, with their original header text. */
-  hiddenColumns: { id: string; header: string }[];
+  /** Hidden columns in definition order, with original headers and resolved labels. */
+  hiddenColumns: { id: string; header: string; label: string }[];
 }
 
 export interface TableWindow {
