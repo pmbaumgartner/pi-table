@@ -385,10 +385,7 @@ test("offscreen rows determine stable widths and window changes reuse accessors"
   contexts.length = 0;
   table.setWindow({ offset: 1, maxHeight: 1 });
   assert.deepEqual(table.render(12), ["bb     "]);
-  assert.deepEqual(
-    contexts.map(c => [c.row, c.rowIndex]),
-    [[rows[1], 1]],
-  );
+  assert.deepEqual(contexts, [{ row: rows[1], rowIndex: 1, columnId: "x" }]);
   table.setWindow({ offset: 2, maxHeight: 1 });
   assert.deepEqual(table.render(12), ["longest"]);
   assert.equal(calls, 3);

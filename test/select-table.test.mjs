@@ -63,6 +63,67 @@ test("unbordered selection text starts immediately after the two-cell gutter", (
   assert.ok(plain(picker).some(line => /^ {2}No/.test(line)));
 });
 
+test("cell themes receive current selection and focus across columns, scrolling and filtering", () => {
+  const contexts = [];
+  const cell = (text, context) => {
+    contexts.push(context);
+    const color = context.selected ? (context.focused ? 36 : 33) : 31;
+    return `\x1b[${color}m${text}\x1b[39m`;
+  };
+  const picker = make({
+    columns: [columns[0], { id: "id", header: "ID", value: row => row.id }],
+    maxVisible: 2,
+    theme: { cell },
+    selectTheme: { ...theme, selectedText: text => `\x1b[32m${text}\x1b[39m` },
+  });
+  const check = (expectedIds, selectedId, focused) => {
+    contexts.length = 0;
+    const lines = picker.render(40);
+    assert.deepEqual(
+      contexts.map(({ row, columnId, selected, focused }) => [row.id, columnId, selected, focused]),
+      expectedIds.flatMap(id =>
+        ["name", "id"].map(columnId => [id, columnId, id === selectedId, focused]),
+      ),
+    );
+    const selectedLine = lines.find(line =>
+      stripTerminalSequences(line).startsWith(focused ? "→ " : "• "),
+    );
+    assert.ok(selectedLine, "selection remains visible without color");
+    const color = focused ? 36 : 33;
+    assert.equal(
+      selectedLine.split(`\x1b[${color}m`).length - 1,
+      2,
+      "both cells carry selection color",
+    );
+    assert.ok(lines.every(line => visibleWidth(line) <= 40));
+  };
+  check(["a", "b"], "a", true);
+  picker.select("b"); // Same viewport: selection must not be cached.
+  check(["a", "b"], "b", true);
+  picker.select("f");
+  check(["e", "f"], "f", true);
+  assert.deepEqual(
+    contexts.map(context => context.rowIndex),
+    [4, 4, 5, 5],
+  );
+  picker.focused = false;
+  check(["e", "f"], "f", false);
+  picker.setFilter(row => row.id >= "e");
+  check(["f", "g"], "f", false);
+  assert.deepEqual(
+    contexts.map(context => context.rowIndex),
+    [1, 1, 2, 2],
+  );
+  picker.setRows(rows.map(row => ({ ...row })));
+  picker.focused = true;
+  picker.setTheme({ cell });
+  check(["f", "g"], "f", true);
+  picker.setFilter(() => false);
+  contexts.length = 0;
+  picker.render(40);
+  assert.deepEqual(contexts, [], "empty messages have no cell context");
+});
+
 test("wrap, page, synchronous confirm/cancel and navigation state use configured bindings", () => {
   const previous = getKeybindings();
   setKeybindings(

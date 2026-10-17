@@ -86,6 +86,12 @@ export class SelectTable<Row> implements Component {
       emptyText: singleLine(this.options.emptyText ?? "No matching rows"),
       theme: {
         ...this.tableTheme,
+        cell: (text, context) =>
+          this.tableTheme.cell?.(text, {
+            ...context,
+            selected: context.rowIndex === this.index,
+            focused: this.focused,
+          }) ?? text,
         emptyText: text => this.selectTheme.noMatch(this.tableTheme.emptyText?.(text) ?? text),
       },
     };

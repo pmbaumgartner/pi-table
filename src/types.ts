@@ -59,6 +59,10 @@ export interface CellContext<Row> {
   /** Zero-based table row index in the table's current rows. */
   rowIndex: number;
   columnId: string;
+  /** SelectTable row selection, retained when unfocused. Omitted by plain Table. */
+  selected?: boolean;
+  /** Whether the SelectTable has focus (for every row). Omitted by plain Table. */
+  focused?: boolean;
 }
 
 /**

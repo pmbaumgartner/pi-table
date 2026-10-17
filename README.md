@@ -212,6 +212,9 @@ Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 - `render(width)`, `measure(width)`, `handleInput(data)`, `invalidate()`,
   `setColumns(columns)` and `setTheme(tableTheme, selectTheme?)` support integration.
 - `focused = false` quiets the selection marker and disables input.
+- Cell theme context includes `selected` (row selection, even when unfocused) and
+  `focused` (table focus for every row). Plain `Table` omits both. Use these to
+  style selection in every column when cell colors override `selectedText`.
 - `getNavigationState()` exposes `canMoveUp`, `canMoveDown`, `canPageUp`,
   `canPageDown`, `canConfirm` and `hasMoreRows` for screen-owned hints.
 
@@ -239,7 +242,8 @@ type Task = { name: string; status: string };
 export function taskTheme(current: () => Theme): TableTheme<Task> {
   return {
     header: text => current().style(text, { bold: true }),
-    cell: (text, { row, columnId }) => {
+    cell: (text, { row, columnId, selected, focused }) => {
+      if (selected && focused) return current().fg("accent", text);
       if (columnId !== "status") return text;
       if (row.status === "Done") return current().fg("success", text);
       if (row.status === "Running") return current().style(text, { bold: true });
