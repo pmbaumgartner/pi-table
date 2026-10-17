@@ -13,7 +13,8 @@ only after layout. Keep scalar cells and their whole-cell styling contract.
 This handles `working ·` / `next ·` prefixes, inline badges, and search matches
 without searching padded or truncated output. A picker can partition its title
 into ordinary and `match` spans when its query changes. Filtering and matching
-remain screen-owned; pi-table does not interpret queries or discover ranges.
+remain screen-owned; pi-table never matches automatically. The opt-in pure
+`matchSpans` helper below handles literal substring highlighting.
 
 ### Public shape
 
@@ -62,6 +63,41 @@ const theme: TableTheme<Issue> = {
   },
 };
 ```
+
+### Literal match helper
+
+```ts
+import { matchSpans, type MatchSpansOptions } from "@local/pi-table";
+
+const options: MatchSpansOptions = { style: "match", caseSensitive: false };
+const spans = matchSpans("Build build", "BUILD", options);
+// Feed spans to a column accessor; resolve "match" in theme.span above.
+```
+
+`matchSpans(text, query, options?): CellSpan[]` is pure and returns source text
+partitioned into unstyled and styled runs. It highlights every occurrence,
+including overlapping matches, expands partial-grapheme matches to whole
+graphemes, and merges touching highlighted runs. For example, `banana` with
+`ana` yields plain `b` and matched `anana`; matching `👩` within `👩‍💻`
+highlights the entire emoji. Concatenated span texts equal the input exactly.
+Empty text, empty queries, and unmatched queries return a single plain span.
+
+The default token is `"match"`; `style` overrides it. Case is ignored by default;
+`caseSensitive: true` uses exact literal matching. Case-insensitive matching
+lowercases **each grapheme** using JavaScript's locale-independent `toLowerCase`.
+Transformed offsets are mapped by grapheme, not reused as source offsets, so
+length-changing lowercasing such as `İ` → `i\u0307` is safe (a query `i` highlights
+the whole `İ`). This is not full Unicode case folding: `ß` ≠ `ss`, locale-specific
+casing is not applied, and contextual casing across graphemes, such as Greek
+final sigma, is not applied. Canonically equivalent encodings are not normalized.
+
+Matching uses literal source text, not normalized display text: tabs, newlines,
+spaces and terminal controls are not rewritten or stripped by this helper. The
+renderer performs its normal sanitization/layout after spans are returned.
+Screens own filtering and can use a different matching policy or build spans
+themselves. Recompute spans and invalidate/request redraw after query edits;
+the [example](../examples/styled-spans.ts) keeps semantic prefixes outside the
+text passed to the helper.
 
 ## Contracts and constraints
 

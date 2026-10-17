@@ -333,7 +333,32 @@ chooses selection-versus-match precedence and unknown-token fallbacks.
 Layout uses the concatenated normalized plain text, not individually laid-out
 spans; graphemes stay intact across token boundaries. Generated content has no
 token. Sorting remains comparator-only: compare underlying semantic fields, not
-span arrays. Query matching and filtering belong to the screen.
+span arrays. Filtering and the choice of matching policy belong to the screen.
+
+For literal substring highlighting, use the pure helper next to your span theme hook:
+
+```ts
+import { matchSpans } from "@local/pi-table";
+
+// In a column accessor; theme.span resolves the "match" token:
+const titleSpans = matchSpans("Build build", "BUILD");
+// [{ text: "Build", style: "match" }, { text: " " }, { text: "build", style: "match" }]
+```
+
+`matchSpans(text, query, options?: MatchSpansOptions): CellSpan[]` marks all
+occurrences, including overlaps. Options are `style` (default `"match"`) and
+`caseSensitive` (default `false`). Matching expands to whole graphemes and
+coalesces touching highlighted runs; concatenating span texts reproduces the input
+exactly. Empty or unmatched queries return one plain span (also for empty text).
+
+Case-insensitivity uses locale-independent JavaScript lowercasing per grapheme,
+with mapped offsets even when lengths change (such as `İ` → `i\u0307`). It is not
+full Unicode case folding: `ß` does not match `ss`, and context-sensitive casing
+across graphemes (such as Greek final sigma) is not applied. No canonical Unicode,
+whitespace, or terminal-control normalization is performed by the helper: pass
+literal source text, not padded/styled output. Rendering still normalizes spans
+normally. Screens needing other matching semantics should supply their own spans.
+Invalidate the table and request a redraw when the query changes.
 
 Run `pi --extension ./examples/styled-spans.ts`, then `/table-spans`, for a live-theme
 semantic-prefix/search-match example. It invalidates after query edits and forwards
