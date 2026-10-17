@@ -610,6 +610,7 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
   };
   const first = open("", ctx);
   component.handleInput("\x1b[B");
+  component.render(80);
   component.handleInput("\r");
   component.handleInput("\r");
   await first;

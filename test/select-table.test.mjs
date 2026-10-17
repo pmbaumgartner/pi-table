@@ -345,6 +345,80 @@ test("cell themes receive current selection and focus across columns, scrolling 
   assert.deepEqual(contexts, [], "empty messages have no cell context");
 });
 
+test("confirmation requires the current selection to have been rendered", () => {
+  const updates = [
+    picker => picker.setRows(rows.slice(1)),
+    picker => picker.setRows(rows.map(row => ({ ...row }))), // Same IDs, new row references.
+    picker => picker.setFilter(row => row.id !== "a"),
+    picker => picker.select("b"),
+    picker => picker.moveBy(1),
+    picker => picker.pageDown(),
+    picker => picker.handleInput("\x1b[B"),
+  ];
+  for (const update of updates) {
+    const chosen = [];
+    const picker = make({ onSelect: row => chosen.push(row) });
+    picker.handleInput("\r");
+    assert.equal(picker.getNavigationState().canConfirm, false);
+    assert.deepEqual(chosen, [], "initial selection is not yet displayed");
+    plain(picker);
+    update(picker);
+    const selected = picker.getSelected();
+    assert.equal(picker.getNavigationState().canConfirm, false);
+    picker.handleInput("\r");
+    assert.deepEqual(chosen, [], "unrendered selection cannot be confirmed");
+    assert.ok(plain(picker).some(line => line.startsWith("→ ")));
+    assert.equal(picker.getNavigationState().canConfirm, true);
+    picker.handleInput("\r");
+    assert.deepEqual(chosen, [selected]);
+  }
+});
+
+test("confirmation survives updates that retain the displayed ID and row reference", () => {
+  const chosen = [];
+  const picker = make({ onSelect: row => chosen.push(row) });
+  plain(picker);
+  picker.setRows([...rows].reverse());
+  picker.setFilter(row => row.id <= "d");
+  picker.select("unknown");
+  picker.moveBy(0);
+  assert.equal(picker.getNavigationState().canConfirm, true);
+  picker.handleInput("\r");
+  assert.deepEqual(chosen, [rows[0]]);
+});
+
+test("renders without a visible selected row disarm confirmation until visible again", () => {
+  for (const shrink of [
+    picker => picker.render(0),
+    picker => picker.render(2), // Selection gutter leaves no table content.
+    picker => picker.render(3), // Too-narrow notice is not a selected data row.
+    picker => {
+      picker.setMaxHeight(0);
+      assert.equal(picker.getNavigationState().canConfirm, false);
+      picker.handleInput("\r");
+      assert.deepEqual(picker.render(80), []);
+      picker.setMaxHeight(5);
+    },
+  ]) {
+    const chosen = [];
+    const picker = make({
+      columns: [{ ...columns[0], minWidth: 4 }],
+      onSelect: row => chosen.push(row),
+    });
+    plain(picker);
+    assert.equal(picker.getNavigationState().canConfirm, true);
+    shrink(picker);
+    picker.measure(80); // Measuring is not rendering.
+    assert.equal(picker.getSelected(), rows[0]);
+    assert.equal(picker.getNavigationState().canConfirm, false);
+    picker.handleInput("\r");
+    assert.deepEqual(chosen, []);
+    plain(picker);
+    picker.handleInput("\r");
+    assert.deepEqual(chosen, [rows[0]]);
+  }
+});
+
 test("wrap, page, synchronous confirm/cancel and navigation state use configured bindings", () => {
   const previous = getKeybindings();
   setKeybindings(
@@ -368,6 +442,7 @@ test("wrap, page, synchronous confirm/cancel and navigation state use configured
     });
     assert.deepEqual(changes, []);
     assert.equal(picker.getSelected(), rows[0]);
+    plain(picker);
     assert.deepEqual(picker.getNavigationState(), {
       canMoveUp: true,
       canMoveDown: true,
@@ -391,6 +466,7 @@ test("wrap, page, synchronous confirm/cancel and navigation state use configured
     assert.equal(picker.getSelected(), rows[6]);
     picker.handleInput("b");
     assert.equal(picker.getSelected(), rows[3]);
+    plain(picker);
     picker.handleInput("y");
     assert.deepEqual(chosen, [rows[3]], "confirm dispatches before returning");
     picker.handleInput("x");
@@ -441,6 +517,7 @@ test("injected bindings replace defaults without changing the global manager", (
     picker.handleInput(key);
     assert.equal(picker.getSelected(), rows[index]);
   }
+  plain(picker);
   picker.handleInput("y");
   picker.handleInput("x");
   assert.deepEqual(chosen, [rows[0]]);
@@ -638,6 +715,7 @@ test("cleared selection stays unconfirmed across updates until explicit navigati
     navigate(picker);
     assert.equal(picker.getSelected(), rows[6]);
     assert.deepEqual(changes, [null, rows[6]]);
+    plain(picker);
     picker.handleInput("\r");
     assert.deepEqual(chosen, [rows[6]]);
     picker.setRows([rows[6], rows[0]]);

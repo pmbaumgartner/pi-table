@@ -24,6 +24,7 @@ export interface SelectTableOptions<Row> extends Omit<
   selectTheme: SelectListTheme;
   /** Host bindings take precedence over the module-global manager when supplied. */
   keybindings?: Pick<KeybindingsManager, "matches">;
+  /** Confirm only the same ID and row reference shown selected in the last successful render. */
   onSelect?: (row: Row) => void;
   onCancel?: () => void;
   onSelectionChange?: (row: Row | null) => void;
@@ -52,6 +53,7 @@ export class SelectTable<Row> implements Component {
   private visible: Entry<Row>[] = [];
   private filter: ((row: Row) => boolean) | undefined;
   private index = -1;
+  private renderedSelection: Entry<Row> | undefined;
   private selectionCleared = false;
   private offset = 0;
   private columns: readonly TableColumn<Row>[];
@@ -273,6 +275,15 @@ export class SelectTable<Row> implements Component {
     return { index: this.index + 1, total: this.visible.length };
   }
 
+  private matchesRenderedSelection(): boolean {
+    const selected = this.visible[this.index];
+    return (
+      selected !== undefined &&
+      selected.id === this.renderedSelection?.id &&
+      selected.row === this.renderedSelection.row
+    );
+  }
+
   getNavigationState(): SelectTableNavigationState {
     const active = this.focused && this.visible.length > 0 && this.rowCapacity() > 0;
     return {
@@ -280,7 +291,7 @@ export class SelectTable<Row> implements Component {
       canMoveDown: active && (this.index < 0 || this.visible.length > 1),
       canPageUp: active && this.index !== 0,
       canPageDown: active && this.index < this.visible.length - 1,
-      canConfirm: active && this.index >= 0,
+      canConfirm: active && this.matchesRenderedSelection(),
       hasMoreRows: this.visible.length > this.rowCapacity(),
     };
   }
@@ -302,7 +313,7 @@ export class SelectTable<Row> implements Component {
       this.pageDown();
     } else if (kb.matches(data, "tui.select.confirm")) {
       const selected = this.visible[this.index];
-      if (selected) this.onSelect?.(selected.row);
+      if (selected && this.matchesRenderedSelection()) this.onSelect?.(selected.row);
     } else if (kb.matches(data, "tui.select.cancel")) {
       this.onCancel?.();
     }
@@ -320,8 +331,10 @@ export class SelectTable<Row> implements Component {
     if (!Number.isSafeInteger(width) || width < 0) {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
     }
+    this.renderedSelection = undefined;
     const count = this.rowCapacity();
     if (width === 0 || count === 0) return [];
+    let renderedSelection: Entry<Row> | undefined;
     const scrolls = this.options.showPosition !== false && this.visible.length > count;
     const border = (this.options.border ?? "none") !== "none";
     const header = this.options.showHeader !== false;
@@ -343,6 +356,7 @@ export class SelectTable<Row> implements Component {
         lineIndex >= firstRow &&
         rowIndex < window.end &&
         rowIndex === this.index;
+      if (selected) renderedSelection = this.visible[this.index];
       const prefix = selected ? (this.focused ? "→ " : "• ") : "  ";
       return selected && this.focused
         ? this.selectTheme.selectedPrefix(prefix) + this.selectTheme.selectedText(line)
@@ -355,6 +369,7 @@ export class SelectTable<Row> implements Component {
         ),
       );
     }
+    this.renderedSelection = renderedSelection;
     return lines;
   }
 

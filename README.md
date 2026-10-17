@@ -225,6 +225,16 @@ Pass optional `keybindings: Pick<KeybindingsManager, "matches">` from the host's
 When omitted, `handleInput` uses pi-tui's module-global bindings.
 Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 `onSelectionChange(row | null)`; they can also be assigned as properties.
+Confirm fires `onSelect` only when the current selection has the same ID and row
+reference as the selected data row visible in the most recent successful `render()`.
+The initial selection and selection changes from row updates, filtering, `select`
+or navigation must be rendered before confirmation. Replacing a row object, even
+with the same ID, also requires a render; unchanged selections remain confirmable.
+A render with zero width, insufficient height, or a too-narrow notice clears this
+confirmation guard until a later render shows the selected row again. Shrinking
+the height budget below one row disables confirmation immediately, even before
+rendering. `measure()` does not arm confirmation. In-place row mutations are not
+detected; replace row objects when updating actionable data.
 
 `onRemoved: "neighbor" | "clear"` controls selection when `setRows` or `setFilter`
 removes the selected ID. The default, `"neighbor"`, selects the row at the old
@@ -263,6 +273,8 @@ updates and reordering.
   style selection in every column when cell colors override `selectedText`.
 - `getNavigationState()` exposes `canMoveUp`, `canMoveDown`, `canPageUp`,
   `canPageDown`, `canConfirm` and `hasMoreRows` for screen-owned hints.
+  `canConfirm` includes the last-rendered-selection guard as well as focus and height;
+  query it after rendering the table to reflect that render.
 
 `sortRows(rows, columns, { columnId, direction })` returns a stable sorted copy
 using the column's required `compare` callback. Direction is `"ascending"` or

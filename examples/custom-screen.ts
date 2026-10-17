@@ -148,6 +148,7 @@ export function createTaskPicker(
           (tui.terminal?.rows ?? 20) - 2 - heading.length - notice.length - ending("").length,
         ),
       );
+      const tableLines = table.render(contentWidth);
       const state = table.getNavigationState();
       const controls: { text: string; priority: number }[] = [];
       const hint = (action: (typeof selectActions)[number], label: string, priority: number) => {
@@ -188,12 +189,7 @@ export function createTaskPicker(
         );
       }
       const footer = truncateToWidth(hintText(), contentWidth);
-      return [
-        ...heading,
-        ...table.render(contentWidth).map(line => " " + line),
-        ...notice,
-        ...ending(footer),
-      ];
+      return [...heading, ...tableLines.map(line => " " + line), ...notice, ...ending(footer)];
     },
     invalidate() {
       if (!closed) table.invalidate();
