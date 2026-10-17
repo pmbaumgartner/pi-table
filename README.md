@@ -270,5 +270,7 @@ row setters already invalidate data, so there is no need to reinstall the theme
 on every update.
 
 For a tool-result integration, see [the opt-in recipe](docs/tool-result.md).
+For the accepted, not-yet-implemented inline styling API, see the
+[styled-span decision](docs/styled-spans.md). Current cell values remain scalar.
 For development, run `npm run check` (format, lint, types and tests) and
 `npm pack --dry-run` to inspect the package contents.
