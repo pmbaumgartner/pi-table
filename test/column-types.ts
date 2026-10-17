@@ -1,4 +1,21 @@
-import type { TableColumn } from "@local/pi-table";
+import type { CellSpan, CellValue, TableColumn, TableTheme } from "@local/pi-table";
+
+const spans: readonly CellSpan[] = Object.freeze([
+  { text: "working · ", style: "working" },
+  { text: "title" },
+]);
+const richValue: CellValue = spans;
+const richColumn: TableColumn<string> = { id: "rich", header: "Rich", value: () => spans };
+const richTheme: TableTheme<string> = {
+  span: (text, token, context) => {
+    const style: string | undefined = token;
+    const row: string = context.row;
+    void style;
+    void row;
+    return text;
+  },
+};
+void [richValue, richColumn, richTheme];
 
 // Compile-time contract: callers choose fixed width OR automatic sizing.
 const column = { id: "text", header: "Text", value: (row: string) => row };

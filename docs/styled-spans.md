@@ -1,8 +1,8 @@
 # Decision: semantic spans within cells
 
-Status: accepted for implementation; **not available in the current API**.
+Status: implemented and available in the public API.
 Decision issue: `pi-table#2cf3`.
-Runtime follow-up: `pi-table#9a39` (Red; blocks downstream `pi-kata#vz20`).
+Implementation: `pi-table#9a39` (Red; blocks downstream `pi-kata#vz20`).
 
 ## Decision and motivation
 
@@ -15,7 +15,7 @@ without searching padded or truncated output. A picker can partition its title
 into ordinary and `match` spans when its query changes. Filtering and matching
 remain screen-owned; pi-table does not interpret queries or discover ranges.
 
-### Proposed public shape
+### Public shape
 
 ```ts
 export interface CellSpan {
@@ -39,7 +39,7 @@ ranges, callbacks in cell values, or generic parameter for a token union.
 Empty arrays display as empty cells; empty spans add no text. Unstyled spans may
 omit `style`. Plain strings never acquire spans automatically.
 
-Illustrative future usage (not a runnable current-API example):
+Example usage (see also the runnable [styled-spans extension](../examples/styled-spans.ts)):
 
 ```ts
 const titleColumn = {
@@ -151,8 +151,7 @@ No new sorting helper or default comparator is part of this decision.
 
 ## Implementation boundary and verification
 
-This Blue decision changes no runtime behavior or exports. Track runtime work in
-the linked Red follow-up, including public types/exports, source-aware normalization,
+The linked implementation provides public types/exports, source-aware normalization,
 render/layout mapping, SelectTable flattening/context, docs and examples.
 
 The Red acceptance tests must cover scalar-equivalent plain text/width for rich
@@ -166,5 +165,6 @@ Decision verification: checked against `src/types.ts`, `src/cell-text.ts`,
 `src/render.ts`, `src/layout.ts`, `src/sort.ts`, SelectTable's `flattenColumns` and
 `tableOptions`, and the README live-theme recipe. The downstream example was
 confirmed in `../pi-kata/src/issue-table.ts`; it currently searches the padded title
-with `indexOf(tags)`. Runtime feasibility requires source-to-layout mapping rather
-than wrapping ANSI-styled strings; that work is intentionally not claimed here.
+with `indexOf(tags)`. The implementation uses source-to-layout mapping rather than wrapping ANSI-styled
+strings. The preceding decision verification records the original design review,
+not a claim that downstream consumers have migrated.

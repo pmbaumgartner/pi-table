@@ -10,6 +10,7 @@ export type {
   CellContext,
   CellOverflow,
   CellValue,
+  CellSpan,
   TableColumn,
   TableOptions,
   TableMeasurement,

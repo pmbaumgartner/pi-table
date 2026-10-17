@@ -1,9 +1,4 @@
-import {
-  sliceByColumn,
-  truncateToWidth,
-  visibleWidth,
-  wrapTextWithAnsi,
-} from "@earendil-works/pi-tui";
+import { sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
   allocateWidths,
   MAX_WIDTH,
@@ -11,19 +6,14 @@ import {
   selectColumns,
   validateOptions,
 } from "./layout.js";
-import { normalizeCellText } from "./cell-text.js";
+import {
+  normalizeCellText,
+  normalizeCell,
+  splitCell,
+  layoutCell,
+  type CellText,
+} from "./cell-text.js";
 import type { TableMeasurement, TableOptions, TableWindowInfo } from "./types.js";
-
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-// Pi's wrapper can emit an over-width line for a glyph wider than the column.
-// Replace only such indivisible glyphs with "?", retaining all later text.
-function wrapLine(text: string, width: number): string[] {
-  const representable = Array.from(graphemes.segment(text), ({ segment }) =>
-    visibleWidth(segment) > width ? "?" : segment,
-  ).join("");
-  return wrapTextWithAnsi(representable, width);
-}
 
 function ellipsize(text: string, width: number): string {
   // Pi truncation adds SGR resets even to plain input; measurement stays literal.
@@ -70,17 +60,17 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
           };
   // Protected automatic columns need content-aware minima before responsive selection.
   // Cache their normalized values so selected accessors still run only once per row.
-  const protectedValues = new Map<string, string[]>();
+  const protectedValues = new Map<string, CellText[]>();
   const sizedColumns = options.columns.map(column => {
     if (column.width !== undefined || column.shrink !== false) return column;
-    const values = options.rows.map(row => normalizeCellText(column.value(row)));
+    const values = options.rows.map(row => normalizeCell(column.value(row)));
     protectedValues.set(column.id, values);
     let natural = column.minWidth ?? 1;
     const measureValue = (value: string) => {
       for (const line of value.split("\n")) natural = Math.max(natural, visibleWidth(line));
     };
     if (options.showHeader !== false) measureValue(normalizeCellText(column.header));
-    for (const value of values) measureValue(value);
+    for (const value of values) measureValue(value.text);
     return { ...column, minWidth: Math.min(column.maxWidth ?? MAX_WIDTH, natural) };
   });
   const selection = selectColumns(sizedColumns, width, padding, !!glyphs);
@@ -93,21 +83,19 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   }
 
   const natural = columns.map(() => 1);
-  const measure = (values: readonly string[]): string[][] =>
+  const measure = (values: readonly CellText[]): CellText[][] =>
     values.map((value, i) => {
-      const lines = value.split("\n");
-      for (const line of lines) natural[i] = Math.max(natural[i]!, visibleWidth(line));
+      const lines = splitCell(value);
+      for (const line of lines) natural[i] = Math.max(natural[i]!, visibleWidth(line.text));
       return lines;
     });
   const header =
-    options.showHeader !== false
-      ? measure(columns.map(c => normalizeCellText(c.header)))
-      : undefined;
-  const rows: string[][][] = [];
+    options.showHeader !== false ? measure(columns.map(c => normalizeCell(c.header))) : undefined;
+  const rows: CellText[][][] = [];
   for (const [rowIndex, row] of options.rows.entries())
     rows.push(
       measure(
-        columns.map(c => protectedValues.get(c.id)?.[rowIndex] ?? normalizeCellText(c.value(row))),
+        columns.map(c => protectedValues.get(c.id)?.[rowIndex] ?? normalizeCell(c.value(row))),
       ),
     );
   const paddingOverhead = required - requiredWidth(columns, 0) - borderOverhead;
@@ -130,17 +118,13 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   const interiorWidth = widths.reduce((sum, value) => sum + value, 0) + spanOverhead;
   if (!header && rows.length === 0 && message === "") return unavailable("ready", []);
 
-  const wrap = (row: readonly string[][]) =>
+  const wrap = (row: readonly CellText[][]) =>
     row.map((lines, i) =>
-      lines.flatMap(line =>
-        columns[i]!.overflow === "ellipsis"
-          ? [ellipsize(line, widths[i]!)]
-          : wrapLine(line, widths[i]!),
-      ),
+      lines.flatMap(line => layoutCell(line, widths[i]!, columns[i]!.overflow === "ellipsis")),
     );
   const wrappedHeader = header ? wrap(header) : undefined;
   const wrappedRows = rows.map(wrap);
-  const rowHeight = (row: readonly string[][]) =>
+  const rowHeight = (row: readonly CellText[][]) =>
     row.reduce((maximum, cell) => Math.max(maximum, cell.length), 1);
   const heights = wrappedRows.map(rowHeight);
   const headerHeight = wrappedHeader ? rowHeight(wrappedHeader) : 0;
@@ -199,8 +183,9 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     };
     if (glyphs) rule("top", !header && rows.length === 0);
     const appendRow = (
-      row: readonly string[][],
+      row: readonly CellText[][],
       styleCell: (segment: string, columnId: string) => string | undefined,
+      styleSpan?: (text: string, token: string | undefined, columnId: string) => string,
     ): void => {
       const cells = row;
       const height = rowHeight(cells);
@@ -210,7 +195,8 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
             cells
               .map((cell, columnIndex) => {
                 const contentWidth = widths[columnIndex]!;
-                const text = sliceByColumn(cell[lineIndex] ?? "", 0, contentWidth, true);
+                const source = cell[lineIndex];
+                const text = sliceByColumn(source?.text ?? "", 0, contentWidth, true);
                 const extra = contentWidth - visibleWidth(text);
                 const align = columns[columnIndex]!.align;
                 const left =
@@ -218,6 +204,21 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
                 const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
                 const segment = edge + aligned + edge;
                 const columnId = columns[columnIndex]!.id;
+                if (cell[0]?.rich && styleSpan) {
+                  const tokens = [
+                    ...Array<string | undefined>(edge.length + left).fill(undefined),
+                    ...(source?.tokens.slice(0, text.length) ?? []),
+                    ...Array<string | undefined>(extra - left + edge.length).fill(undefined),
+                  ];
+                  let styled = "";
+                  for (let start = 0; start < segment.length;) {
+                    let end = start + 1;
+                    while (end < segment.length && tokens[end] === tokens[start]) end++;
+                    styled += styleSpan(segment.slice(start, end), tokens[start], columnId);
+                    start = end;
+                  }
+                  return styled;
+                }
                 const styled = styleCell(segment, columnId);
                 return styled ?? segment;
               })
@@ -235,12 +236,13 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       const cells = wrappedRows[rowIndex]!;
       if (rowIndex > start && options.showRowSeparators) rule("middle");
       const row = options.rows[rowIndex]!;
-      appendRow(cells, (segment, columnId) =>
-        options.theme?.cell?.(segment, {
-          row,
-          rowIndex,
-          columnId,
-        }),
+      const context = (columnId: string) => ({ row, rowIndex, columnId });
+      appendRow(
+        cells,
+        (segment, columnId) => options.theme?.cell?.(segment, context(columnId)),
+        options.theme?.span
+          ? (text, token, columnId) => options.theme!.span!(text, token, context(columnId))
+          : undefined,
       );
     }
     if (message !== "") {

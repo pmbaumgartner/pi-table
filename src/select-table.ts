@@ -5,9 +5,9 @@ import {
   type KeybindingsManager,
   type SelectListTheme,
 } from "@earendil-works/pi-tui";
-import { normalizeCellText } from "./cell-text.js";
+import { normalizeCellText, singleLineCell } from "./cell-text.js";
 import { Table } from "./table.js";
-import type { TableColumn, TableOptions, TableTheme } from "./types.js";
+import type { CellContext, TableColumn, TableOptions, TableTheme } from "./types.js";
 
 export interface SelectTableOptions<Row> extends Omit<
   TableOptions<Row>,
@@ -75,7 +75,7 @@ export class SelectTable<Row> implements Component {
     return columns.map(column => ({
       ...column,
       header: singleLine(column.header),
-      value: row => singleLine(column.value(row)),
+      value: row => singleLineCell(column.value(row)),
       overflow: "ellipsis",
     }));
   }
@@ -95,6 +95,16 @@ export class SelectTable<Row> implements Component {
             selected: context.rowIndex === this.index,
             focused: this.focused,
           }) ?? text,
+        ...(this.tableTheme.span
+          ? {
+              span: (text: string, token: string | undefined, context: CellContext<Row>) =>
+                this.tableTheme.span!(text, token, {
+                  ...context,
+                  selected: context.rowIndex === this.index,
+                  focused: this.focused,
+                }),
+            }
+          : {}),
         emptyText: text => this.selectTheme.noMatch(this.tableTheme.emptyText?.(text) ?? text),
       },
     };

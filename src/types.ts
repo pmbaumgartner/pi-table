@@ -2,7 +2,13 @@
  * Supports sizing, alignment, wrapping/ellipsis, borders and empty messages.
  * Styling callbacks run after layout.
  */
-export type CellValue = string | number | boolean | null | undefined;
+/** Literal source text with an optional consumer-defined semantic token. */
+export interface CellSpan {
+  text: string;
+  style?: string;
+}
+
+export type CellValue = string | number | boolean | null | undefined | readonly CellSpan[];
 export type Alignment = "left" | "center" | "right";
 export type CellOverflow = "wrap" | "ellipsis";
 export type BorderStyle = "none" | "square" | "rounded" | "ascii";
@@ -68,14 +74,18 @@ export interface CellContext<Row> {
 /**
  * Trusted synchronous, side-effect-free terminal styling (SGR) callbacks;
  * preserve visible text/width. No cursor actions, OSC or other terminal commands.
- * Called after layout on full aligned/padded segments, including multiline fillers.
- * Empty messages have no row context. Callbacks must close their own attributes;
+ * Called after layout on aligned/padded segments (span receives individual runs),
+ * including multiline fillers. Empty messages have no row context.
+ * Callbacks must close their own attributes;
  * no full SGR resets are added.
  */
 export interface TableTheme<Row> {
   header?: (text: string, columnId: string) => string;
   border?: (text: string) => string;
   cell?: (text: string, context: CellContext<Row>) => string;
+  /** Rich cells only: all nonempty runs after layout, including unstyled generated content.
+   * When present, replaces cell styling for span-valued cells. */
+  span?: (text: string, style: string | undefined, context: CellContext<Row>) => string;
   /** Each ellipsized message line, including interior filler for bordered tables. */
   emptyText?: (text: string) => string;
 }

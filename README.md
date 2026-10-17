@@ -139,8 +139,10 @@ show a resize/cancel recovery view instead of allowing invisible selection.
 ## Options and API summary
 
 `new Table<Row>({ columns, rows, ...options })` accepts literal cell values:
-strings, numbers, booleans, `null` and `undefined`. Nullish values display as empty
-cells. Terminal controls are stripped; cells wrap by default.
+strings, numbers, booleans, `null`, `undefined`, and readonly `CellSpan[]` arrays.
+Nullish values display as empty cells. Terminal controls are stripped; cells wrap
+by default. Each span is `{ text: string; style?: string }`; tokens are opaque,
+consumer-defined semantics, not ANSI sequences.
 
 ### Columns
 
@@ -232,14 +234,14 @@ using the column's required `compare` callback. Direction is `"ascending"` or
 `"descending"`. Supply the ordered rows with `setRows`; tables never sort automatically.
 
 Types are exported from `@local/pi-table`, including `TableColumn`, `TableOptions`,
-`TableTheme`, `TableMeasurement`, `TableWindow`, `TableWindowInfo`,
+`CellSpan`, `CellValue`, `TableTheme`, `TableMeasurement`, `TableWindow`, `TableWindowInfo`,
 `SelectTableOptions` and `SelectTableNavigationState`.
 
 ## Live theme recipe
 
 Use a live theme accessor, not pre-colored data. Callbacks must be pure,
 synchronous terminal styling: preserve the supplied text and width, style the
-whole padded segment, and close their own attributes. Avoid full SGR resets
+whole supplied segment or span run, and close their own attributes. Avoid full SGR resets
 when inheriting a parent background.
 
 ```ts
@@ -270,7 +272,25 @@ row setters already invalidate data, so there is no need to reinstall the theme
 on every update.
 
 For a tool-result integration, see [the opt-in recipe](docs/tool-result.md).
-For the accepted, not-yet-implemented inline styling API, see the
-[styled-span decision](docs/styled-spans.md). Current cell values remain scalar.
+
+### Inline semantic styling
+
+Return readonly span arrays to combine semantic prefixes and search matches without
+pre-colored data. `theme.span(text, token, context)` styles every nonempty output
+run, including unstyled text and generated padding/ellipsis (`token === undefined`).
+It bypasses `theme.cell` for rich cells; without `span`, rich cells fall back to
+whole-cell `cell` styling. Scalar cells keep their existing `cell` behavior.
+Selection/focus context is also available to `span` in `SelectTable`; the callback
+chooses selection-versus-match precedence and unknown-token fallbacks.
+
+Layout uses the concatenated normalized plain text, not individually laid-out
+spans; graphemes stay intact across token boundaries. Generated content has no
+token. Sorting remains comparator-only: compare underlying semantic fields, not
+span arrays. Query matching and filtering belong to the screen.
+
+Run `pi --extension ./examples/styled-spans.ts`, then `/table-spans`, for a live-theme
+semantic-prefix/search-match example. It invalidates after query edits and forwards
+host theme invalidation without rebuilding colored data. See the
+[styled-span decision](docs/styled-spans.md) for the full contract.
 For development, run `npm run check` (format, lint, types and tests) and
 `npm pack --dry-run` to inspect the package contents.

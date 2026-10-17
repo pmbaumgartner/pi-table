@@ -29,6 +29,44 @@ const { taskTheme, createTaskTable, taskTableView } = await jiti.import(
   "../examples/task-table.ts",
 );
 const plainTheme = { style: text => text, fg: (_color, text) => text };
+
+test("semantic-span example recomputes source matches and resolves replaced live themes", async () => {
+  const { default: spansExample } = await jiti.import("../examples/styled-spans.ts");
+  let command;
+  let component;
+  let redraws = 0;
+  let closed = false;
+  let color = 31;
+  const ui = {
+    get theme() {
+      return { style: text => text, fg: (_token, text) => `\x1b[${color}m${text}\x1b[39m` };
+    },
+    custom: factory => {
+      component = factory({ requestRender: () => redraws++ }, plainTheme, {}, () => {
+        closed = true;
+      });
+    },
+  };
+  spansExample({
+    registerCommand: (_name, definition) => {
+      command = definition;
+    },
+  });
+  await command.handler("", { mode: "tui", ui });
+  component.handleInput("semantic");
+  let lines = component.render(80);
+  assert.ok(lines.some(line => line.includes("\x1b[31msemantic\x1b[39m")));
+  assert.ok(
+    lines.some(line => stripTerminalSequences(line).includes("working · Build semantic spans")),
+  );
+  assert.equal(redraws, 1);
+  color = 32;
+  component.invalidate();
+  lines = component.render(80);
+  assert.ok(lines.some(line => line.includes("\x1b[32msemantic\x1b[39m")));
+  component.handleInput("\x1b");
+  assert.equal(closed, true);
+});
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
 
 function checkResponsive(component, primary) {
