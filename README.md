@@ -100,7 +100,7 @@ export default function (pi: ExtensionAPI) {
             { id: "test", name: "Tests" },
           ],
           getRowId: row => row.id,
-          maxVisible: 5,
+          maxHeight: 7,
           theme: tableTheme,
           selectTheme: getSelectListTheme(),
           keybindings: keys,
@@ -126,8 +126,9 @@ export default function (pi: ExtensionAPI) {
 ```
 
 `SelectTable` keeps selection visible, wraps up/down navigation and clamps page
-moves. It renders single-line, ellipsized rows. `maxVisible` counts data rows;
-choose a value that leaves room for headers, borders and the position line.
+moves. It renders single-line, ellipsized rows. `maxHeight` budgets the entire
+selector: headers, borders, data rows (or the empty message), and the position
+line when rows overflow. `maxVisible` optionally caps data rows as well.
 The screen owns hints, text input, sorting, redraws and completion via `done`.
 The bundled `examples/custom-screen.ts` composes Pi's `Input` with `setFilter`,
 selector framing and configured navigation hints. Type to filter task names/statuses;
@@ -202,8 +203,17 @@ external mutations or theme changes; invalidation alone does not request a redra
 ### Selection and sorting
 
 `new SelectTable<Row>(options)` takes table options except `window` and
-`showRowSeparators`, plus required `getRowId(row)`, positive integer `maxVisible`
-and pi-tui `selectTheme`. IDs must be unique nonempty strings.
+`showRowSeparators`, plus required `getRowId(row)` and pi-tui `selectTheme`.
+Supply `maxHeight` (a nonnegative safe integer total line budget), `maxVisible`
+(a positive safe integer data-row cap), or both. IDs must be unique nonempty strings.
+The height budget always wins over the row cap. For nonempty results, the minimum
+budget is one data row, one header line when enabled, two border lines plus a
+header separator when bordered, and one position line if any rows would be hidden.
+Empty results need room for the empty message and the same chrome (no position line).
+Below this minimum, `render()` returns `[]`; selection input is disabled but cancel
+still works. Selection is retained for recovery when the budget grows. These
+height guarantees assume styling callbacks preserve the supplied text, as required
+by the theme contract.
 Pass optional `keybindings: Pick<KeybindingsManager, "matches">` from the host's
 `ctx.ui.custom` callback to use its active bindings, including in symlinked installs.
 When omitted, `handleInput` uses pi-tui's module-global bindings.
@@ -215,11 +225,14 @@ Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 - `getSelected(): Row | null` and `select(id)` read/change the visible selection.
 - `moveBy(delta, { wrap?: boolean }?)` moves by a safe-integer delta through filtered
   rows, wrapping by default; `{ wrap: false }` clamps at the first/last row.
-- `pageUp()` and `pageDown()` move by the current `maxVisible`, clamping at boundaries.
+- `pageUp()` and `pageDown()` move by the current fitted row capacity, clamping at boundaries.
   Programmatic navigation works even when unfocused, keeps selection visible, and
   fires `onSelectionChange` only when selection changes; empty results are a no-op.
 - `getPosition()` returns the one-based filtered `{ index, total }` (index 0 when empty).
-- `setMaxVisible(count)` resizes the positive-integer row viewport, preserving selection.
+- `setMaxVisible(count)` resizes the positive-integer row cap, preserving selection.
+- `setMaxHeight(lines)` resizes the entire component's line budget, preserving selection
+  and recalculating row capacity and paging after resizing, row updates or filtering.
+  Screens reserve only their own framing/input/hints, not table chrome.
 - `render(width)`, `measure(width)`, `handleInput(data)`, `invalidate()`,
   `setColumns(columns)` and `setTheme(tableTheme, selectTheme?)` support integration.
 - `focused = false` quiets the selection marker and disables input.

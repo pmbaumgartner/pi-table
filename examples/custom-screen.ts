@@ -113,8 +113,41 @@ export function createTaskPicker(
           truncateToWidth(" " + rawKeyHint(keys.join("/"), "cancel"), width),
         ].slice(0, Math.max(0, (tui.terminal?.rows ?? 20) - 2));
       }
-      // Reserve framing, input, header, scroll info, hidden-column notice, and host margins.
-      table.setMaxVisible(Math.max(1, Math.min(5, (tui.terminal?.rows ?? 20) - 14)));
+      const hidden = table.measure(contentWidth).hiddenColumns;
+      const notice = hidden.length
+        ? [
+            " " +
+              truncateToWidth(
+                theme().fg(
+                  "muted",
+                  `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`,
+                ),
+                contentWidth,
+              ),
+          ]
+        : [];
+      const heading = [
+        ...boundary.render(width),
+        "",
+        " " +
+          truncateToWidth(
+            theme().style(
+              `Task picker · ${table.getPosition().index}/${table.getPosition().total} · task ${descending ? "descending" : "ascending"}`,
+              { fg: "accent", bold: true },
+            ),
+            contentWidth,
+          ),
+        "",
+        ...input.render(contentWidth).map(line => " " + line),
+      ];
+      const ending = (footer: string) => ["", " " + footer, "", ...boundary.render(width)];
+      // Only screen-owned lines and the two host margins are reserved here.
+      table.setMaxHeight(
+        Math.max(
+          0,
+          (tui.terminal?.rows ?? 20) - 2 - heading.length - notice.length - ending("").length,
+        ),
+      );
       const state = table.getNavigationState();
       const controls: { text: string; priority: number }[] = [];
       const hint = (action: (typeof selectActions)[number], label: string, priority: number) => {
@@ -155,32 +188,11 @@ export function createTaskPicker(
         );
       }
       const footer = truncateToWidth(hintText(), contentWidth);
-      const hidden = table.measure(contentWidth).hiddenColumns;
-      const notice = hidden.length
-        ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
-        : undefined;
       return [
-        ...boundary.render(width),
-        "",
-        " " +
-          truncateToWidth(
-            theme().style(
-              `Task picker · ${table.getPosition().index}/${table.getPosition().total} · task ${descending ? "descending" : "ascending"}`,
-              {
-                fg: "accent",
-                bold: true,
-              },
-            ),
-            contentWidth,
-          ),
-        "",
-        ...input.render(contentWidth).map(line => " " + line),
+        ...heading,
         ...table.render(contentWidth).map(line => " " + line),
-        ...(notice ? [" " + truncateToWidth(theme().fg("muted", notice), contentWidth)] : []),
-        "",
-        " " + footer,
-        "",
-        ...boundary.render(width),
+        ...notice,
+        ...ending(footer),
       ];
     },
     invalidate() {

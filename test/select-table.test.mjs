@@ -38,6 +38,92 @@ const make = (options = {}) =>
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
 
+test("total line budgets include borders, headers, empty messages and conditional scroll info", () => {
+  for (const border of ["none", "square", "rounded", "ascii"]) {
+    for (const showHeader of [false, true]) {
+      const overhead = (showHeader ? 1 : 0) + (border === "none" ? 0 : 2 + (showHeader ? 1 : 0));
+      for (const total of [0, 1, 3, 7]) {
+        const picker = make({
+          maxVisible: undefined,
+          maxHeight: 0,
+          border,
+          showHeader,
+          rows: rows.slice(0, total),
+        });
+        for (let budget = 0; budget <= 13; budget++) {
+          picker.setMaxHeight(budget);
+          const lines = plain(picker);
+          assert.ok(
+            lines.length <= budget,
+            `${border}, header=${showHeader}, rows=${total}, budget=${budget}`,
+          );
+          const minimum = overhead + 1 + (total > 1 ? 1 : 0);
+          if (budget < minimum) {
+            assert.deepEqual(lines, []);
+          } else if (total === 0) {
+            assert.match(lines.join("\n"), /No matching rows/);
+          } else {
+            const capacity = total <= budget - overhead ? total : budget - overhead - 1;
+            assert.equal(lines.length, overhead + capacity + (capacity < total ? 1 : 0));
+            picker.select(rows[total - 1].id);
+            assert.ok(
+              plain(picker).some(line => line.startsWith("→ ")),
+              "selection stays visible at the end",
+            );
+            assert.equal(picker.getNavigationState().hasMoreRows, capacity < total);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("height resizing and filtering recalculate paging, preserve selection and honor a row cap", () => {
+  const picker = make({ maxVisible: undefined, maxHeight: 5 });
+  picker.pageDown(); // Header + three rows + position.
+  assert.equal(picker.getSelected().id, "d");
+  picker.setMaxHeight(3);
+  assert.equal(picker.getSelected().id, "d");
+  assert.match(plain(picker).join("\n"), /→ dddd/);
+  picker.pageDown();
+  assert.equal(picker.getSelected().id, "e");
+  picker.setFilter(row => row.id >= "e");
+  picker.setMaxHeight(4); // All three filtered rows fit: no position line needed.
+  assert.equal(plain(picker).length, 4);
+  assert.equal(picker.getNavigationState().hasMoreRows, false);
+  picker.setMaxVisible(1);
+  assert.equal(plain(picker).length, 3);
+  assert.equal(picker.getNavigationState().hasMoreRows, true);
+  picker.setMaxHeight(2);
+  assert.deepEqual(plain(picker), []);
+  picker.setMaxVisible(3); // Cannot bypass the total-height budget.
+  assert.deepEqual(plain(picker), []);
+  picker.setMaxHeight(4);
+  assert.match(plain(picker).join("\n"), /→ eeeee/);
+  picker.setFilter(undefined);
+  assert.equal(plain(picker).length, 4);
+  picker.pageDown(); // Two rows now fit, with position info reserved.
+  assert.equal(picker.getSelected().id, "g");
+});
+
+test("undersized budgets disable selection input, retain state and allow cancellation", () => {
+  let cancelled = 0;
+  const picker = make({ maxHeight: 0, onCancel: () => cancelled++ });
+  picker.onSelect = () => assert.fail("invisible confirmation");
+  for (const key of ["\x1b[A", "\x1b[B", "\x1b[5~", "\x1b[6~", "\r"]) picker.handleInput(key);
+  assert.equal(picker.getSelected(), rows[0]);
+  assert.deepEqual(plain(picker), []);
+  assert.equal(picker.getNavigationState().canConfirm, false);
+  picker.handleInput("\x1b");
+  assert.equal(cancelled, 1);
+  picker.setMaxHeight(4);
+  assert.match(plain(picker).join("\n"), /→ a/);
+  for (const height of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => picker.setMaxHeight(height), /nonnegative safe integer/);
+    assert.throws(() => make({ maxHeight: height }), /nonnegative safe integer/);
+  }
+});
+
 test("viewport resizing retains selected identity and adjusts paging and filtered position", () => {
   const picker = make();
   picker.select("e");

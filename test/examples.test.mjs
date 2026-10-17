@@ -623,8 +623,16 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
 });
 
 test("picker responsive minima include its selection gutter", t => {
-  const { picker } = pickerFixture(t);
+  const terminal = { rows: 20 };
+  const { picker } = pickerFixture(t, {}, screenTasks(), terminal);
   for (const width of [24, 23, 22, 18, 17, 18, 23]) {
+    for (const height of [14, 16, 20]) {
+      terminal.rows = height;
+      assert.ok(
+        picker.render(width).length <= height - 2,
+        "hidden-column notice fits the screen budget",
+      );
+    }
     const lines = picker.render(width).map(stripTerminalSequences);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
     const header = lines.find(line => /Task ↑/.test(line)) ?? "";

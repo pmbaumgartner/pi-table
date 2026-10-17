@@ -13,8 +13,10 @@ export interface SelectTableOptions<Row> extends Omit<
   TableOptions<Row>,
   "window" | "showRowSeparators"
 > {
-  /** Positive safe integer number of single-line data rows, excluding headers and rules. */
-  maxVisible: number;
+  /** Positive safe integer row cap, excluding chrome. Required unless maxHeight is supplied. */
+  maxVisible?: number;
+  /** Nonnegative safe integer line budget for the entire selector, including scroll info. */
+  maxHeight?: number;
   /** Stable, unique, nonempty IDs. Order and IDs are snapshotted; row references are retained. */
   getRowId: (row: Row) => string;
   selectTheme: SelectListTheme;
@@ -57,8 +59,10 @@ export class SelectTable<Row> implements Component {
   onSelectionChange: ((row: Row | null) => void) | undefined;
 
   constructor(options: SelectTableOptions<Row>) {
-    if (!Number.isSafeInteger(options.maxVisible) || options.maxVisible <= 0) {
-      throw new RangeError("SelectTable maxVisible must be a positive safe integer.");
+    if (options.maxVisible !== undefined) this.validateMaxVisible(options.maxVisible);
+    if (options.maxHeight !== undefined) this.validateMaxHeight(options.maxHeight);
+    if (options.maxVisible === undefined && options.maxHeight === undefined) {
+      throw new RangeError("SelectTable requires maxVisible or maxHeight.");
     }
     this.options = { ...options };
     this.columns = this.flattenColumns(options.columns);
@@ -172,12 +176,12 @@ export class SelectTable<Row> implements Component {
 
   /** Move one viewport toward the first row, clamping at the boundary. Ignores focus. */
   pageUp(): void {
-    this.moveBy(-this.options.maxVisible, { wrap: false });
+    this.moveBy(-this.rowCapacity(), { wrap: false });
   }
 
   /** Move one viewport toward the last row, clamping at the boundary. Ignores focus. */
   pageDown(): void {
-    this.moveBy(this.options.maxVisible, { wrap: false });
+    this.moveBy(this.rowCapacity(), { wrap: false });
   }
 
   private moveTo(index: number): void {
@@ -188,18 +192,51 @@ export class SelectTable<Row> implements Component {
   }
 
   private keepVisible(): void {
-    const count = this.options.maxVisible;
+    const count = Math.max(1, this.rowCapacity());
     this.offset = Math.max(0, Math.min(this.offset, this.visible.length - count));
     if (this.index < this.offset) this.offset = Math.max(0, this.index);
     if (this.index >= this.offset + count) this.offset = this.index - count + 1;
   }
 
-  /** Resize the row viewport without losing selection; useful for short terminals. */
-  setMaxVisible(maxVisible: number): void {
-    if (!Number.isSafeInteger(maxVisible) || maxVisible <= 0) {
+  private validateMaxVisible(value: number): void {
+    if (!Number.isSafeInteger(value) || value <= 0) {
       throw new RangeError("SelectTable maxVisible must be a positive safe integer.");
     }
+  }
+
+  private validateMaxHeight(value: number): void {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError("SelectTable maxHeight must be a nonnegative safe integer.");
+    }
+  }
+
+  private overhead(): number {
+    const border = (this.options.border ?? "none") !== "none";
+    const header = this.options.showHeader !== false;
+    const body =
+      this.visible.length > 0 || singleLine(this.options.emptyText ?? "No matching rows") !== "";
+    return (header ? 1 : 0) + (border ? 2 + (header && body ? 1 : 0) : 0);
+  }
+
+  private rowCapacity(): number {
+    const cap = this.options.maxVisible ?? Number.MAX_SAFE_INTEGER;
+    if (this.options.maxHeight === undefined) return cap;
+    const available = this.options.maxHeight - this.overhead();
+    const count = Math.min(cap, available);
+    return Math.max(0, Math.min(cap, available - (this.visible.length > count ? 1 : 0)));
+  }
+
+  /** Resize the row cap without losing selection; any maxHeight budget still applies. */
+  setMaxVisible(maxVisible: number): void {
+    this.validateMaxVisible(maxVisible);
     this.options.maxVisible = maxVisible;
+    this.keepVisible();
+  }
+
+  /** Budget all lines. Too little room for a row and chrome renders nothing; cancel still works. */
+  setMaxHeight(lines: number): void {
+    this.validateMaxHeight(lines);
+    this.options.maxHeight = lines;
     this.keepVisible();
   }
 
@@ -209,20 +246,24 @@ export class SelectTable<Row> implements Component {
   }
 
   getNavigationState(): SelectTableNavigationState {
-    const active = this.focused && this.visible.length > 0;
+    const active = this.focused && this.visible.length > 0 && this.rowCapacity() > 0;
     return {
       canMoveUp: active && this.visible.length > 1,
       canMoveDown: active && this.visible.length > 1,
       canPageUp: active && this.index > 0,
       canPageDown: active && this.index < this.visible.length - 1,
       canConfirm: active,
-      hasMoreRows: this.visible.length > this.options.maxVisible,
+      hasMoreRows: this.visible.length > this.rowCapacity(),
     };
   }
 
   handleInput(data: string): void {
     if (!this.focused) return;
     const kb = this.options.keybindings ?? getKeybindings();
+    if (this.rowCapacity() === 0) {
+      if (kb.matches(data, "tui.select.cancel")) this.onCancel?.();
+      return;
+    }
     if (kb.matches(data, "tui.select.up")) {
       this.moveBy(-1);
     } else if (kb.matches(data, "tui.select.down")) {
@@ -251,14 +292,19 @@ export class SelectTable<Row> implements Component {
     if (!Number.isSafeInteger(width) || width < 0) {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
     }
-    if (width === 0) return [];
+    const count = this.rowCapacity();
+    if (width === 0 || count === 0) return [];
+    const scrolls = this.visible.length > count;
     const border = (this.options.border ?? "none") !== "none";
     const header = this.options.showHeader !== false;
     const firstRow = (border ? 1 : 0) + (header ? 1 + (border ? 1 : 0) : 0);
-    const overhead = (header ? 1 : 0) + (border ? 2 + (header && this.visible.length ? 1 : 0) : 0);
     this.table.setWindow({
       offset: this.offset,
-      maxHeight: Math.min(Number.MAX_SAFE_INTEGER, this.options.maxVisible + overhead),
+      maxHeight: Math.min(
+        Number.MAX_SAFE_INTEGER,
+        count + this.overhead(),
+        (this.options.maxHeight ?? Number.MAX_SAFE_INTEGER) - (scrolls ? 1 : 0),
+      ),
     });
     const contentWidth = Math.max(0, width - 2);
     const window = this.table.getWindow(contentWidth);
@@ -274,7 +320,7 @@ export class SelectTable<Row> implements Component {
         ? this.selectTheme.selectedPrefix(prefix) + this.selectTheme.selectedText(line)
         : prefix + line;
     });
-    if (this.visible.length > this.options.maxVisible) {
+    if (scrolls) {
       lines.push(
         this.selectTheme.scrollInfo(
           truncateToWidth(`  (${this.index + 1}/${this.visible.length})`, width),
