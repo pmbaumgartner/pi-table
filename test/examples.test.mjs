@@ -541,10 +541,16 @@ test("picker filters typed text, edits it, and retains matching selection throug
   picker.updateRows(screenTasks().map(row => ({ ...row, seconds: 99 })));
   picker.handleInput("\x7f");
   assert.match(output(), /Task picker · 23\/24/);
+  const height = picker.render(80).length;
+  picker.handleInput("Task 01");
+  assert.match(output(), /Task picker · 1\/1/);
+  assert.equal(picker.render(80).length, height, "one match keeps the centred panel stable");
+  picker.handleInput("\x1b");
   picker.handleInput("s"); // Printable letters filter, including the old sort letter.
   assert.match(output(), /task descending/);
   picker.handleInput("zzzz");
   assert.match(output(), /No matching rows/);
+  assert.equal(picker.render(80).length, height, "empty results keep the centred panel stable");
   assert.doesNotMatch(output(), /enter select/);
   picker.handleInput("\x1b"); // Clear, do not close.
   assert.deepEqual(results, []);

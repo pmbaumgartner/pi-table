@@ -136,6 +136,7 @@ backspace edits, escape clears a nonempty filter before closing, and ctrl+c canc
 `ctrl+s` toggles task sorting (unless bound to a selection action), with an arrow
 in the Task header. The viewport shrinks on short terminals; very short terminals
 show a resize/cancel recovery view instead of allowing invisible selection.
+The example uses `fill: true` to keep its centred panel height stable while filtering.
 
 ## Options and API summary
 
@@ -210,7 +211,14 @@ external mutations or theme changes; invalidation alone does not request a redra
 `showRowSeparators`, plus required `getRowId(row)` and pi-tui `selectTheme`.
 Supply `maxHeight` (a nonnegative safe integer total line budget), `maxVisible`
 (a positive safe integer data-row cap), or both. IDs must be unique nonempty strings.
-The height budget always wins over the row cap. For nonempty results, the minimum
+The height budget always wins over the row cap. Set `fill: true` to keep the rendered
+height exactly `maxHeight` as rows change or filtering narrows results. It defaults
+to `false` and has no effect without `maxHeight`. Unstyled blank lines follow the
+table (including its bottom border), before any position line; they have no row
+context and do not change selection, paging or confirmation. This keeps centred
+overlays from shifting vertically. Zero-width renders and budgets below the
+minimum still return `[]`.
+For nonempty results, the minimum
 budget is one data row, one header line when enabled, two border lines plus a
 header separator when bordered, and one position line if any rows would be hidden.
 Set `showPosition: false` to omit that line and its height reservation when the screen

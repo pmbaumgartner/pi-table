@@ -51,6 +51,7 @@ export function createTaskPicker(
     columns: columns(),
     rows: sortRows(rows, taskColumnDefinitions, { columnId: "name", direction: "ascending" }),
     maxVisible: 5,
+    fill: true,
     getRowId: row => row.id,
     theme: taskTheme(theme),
     // Resolve the host's current theme, including after theme replacement/invalidation.

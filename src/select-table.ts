@@ -17,6 +17,8 @@ export interface SelectTableOptions<Row> extends Omit<
   maxVisible?: number;
   /** Nonnegative safe integer line budget for the entire selector, including scroll info. */
   maxHeight?: number;
+  /** Pad with unstyled blank lines to maxHeight when supplied (default false). */
+  fill?: boolean;
   /** Show the overflow position line (default true); does not affect getPosition(). */
   showPosition?: boolean;
   /** Stable, unique, nonempty IDs. Order and IDs are snapshotted; row references are retained. */
@@ -362,6 +364,10 @@ export class SelectTable<Row> implements Component {
         ? this.selectTheme.selectedPrefix(prefix) + this.selectTheme.selectedText(line)
         : prefix + line;
     });
+    if (this.options.fill && this.options.maxHeight !== undefined) {
+      const padding = this.options.maxHeight - lines.length - (scrolls ? 1 : 0);
+      for (let i = 0; i < padding; i++) lines.push("");
+    }
     if (scrolls) {
       lines.push(
         this.selectTheme.scrollInfo(

@@ -78,6 +78,7 @@ export interface CellContext<Row> {
  * preserve visible text/width. No cursor actions, OSC or other terminal commands.
  * Called after layout on aligned/padded segments (span receives individual runs),
  * including multiline fillers. Empty messages have no row context.
+ * SelectTable's height-fill blank lines bypass styling callbacks and have no row context.
  * Callbacks must close their own attributes;
  * no full SGR resets are added.
  */

@@ -78,6 +78,100 @@ test("total line budgets include borders, headers, empty messages and conditiona
   }
 });
 
+test("fill keeps the height budget across filtering, empty rows, chrome and resizing", () => {
+  for (const border of ["none", "rounded"]) {
+    for (const showHeader of [false, true]) {
+      for (const showPosition of [false, true]) {
+        const picker = make({ fill: true, maxHeight: 12, border, showHeader, showPosition });
+        for (const update of [
+          () => {},
+          () => picker.setFilter(row => row.id === "a"),
+          () => picker.setFilter(() => false),
+          () => picker.setFilter(undefined),
+          () => picker.setRows([]),
+          () => picker.setOptions({ emptyText: "" }),
+          () => picker.setRows(rows),
+        ]) {
+          update();
+          assert.equal(picker.render(80).length, 12);
+        }
+        const overhead = (showHeader ? 1 : 0) + (border === "none" ? 0 : 2 + (showHeader ? 1 : 0));
+        const minimum = overhead + 1 + (showPosition ? 1 : 0);
+        picker.setMaxHeight(minimum);
+        assert.equal(picker.render(80).length, minimum);
+        picker.setMaxHeight(minimum - 1);
+        assert.deepEqual(picker.render(80), []);
+        picker.setMaxHeight(12);
+        assert.deepEqual(picker.render(0), []);
+        assert.equal(picker.getNavigationState().canConfirm, false);
+      }
+    }
+  }
+  assert.deepEqual(plain(make({ fill: true })), plain(make()), "no budget means no fill");
+  assert.deepEqual(plain(make({ fill: false, maxHeight: 12 })), plain(make()));
+});
+
+test("fill is unstyled and leaves paging, selection, navigation and confirm guards unchanged", () => {
+  const calls = [];
+  const themeCalls = [];
+  const style = text => (themeCalls.push(text), `\x1b[31m${text}\x1b[39m`);
+  const picker = make({
+    fill: true,
+    maxHeight: 10,
+    theme: { cell: (text, context) => (calls.push(context.row.id), style(text)) },
+    selectTheme: Object.fromEntries(Object.keys(theme).map(key => [key, style])),
+  });
+  const reference = make({ maxHeight: 10 });
+  const chosen = [];
+  picker.onSelect = row => chosen.push(row);
+  for (const operation of [
+    () => {},
+    table => table.pageDown(),
+    table => table.pageUp(),
+    table => table.setFilter(row => row.id === "a"),
+    table => table.setRows([{ ...rows[0] }]),
+    table => table.setRows([]),
+  ]) {
+    operation(picker);
+    operation(reference);
+    assert.deepEqual(picker.getNavigationState(), reference.getNavigationState());
+    const before = chosen.length;
+    picker.handleInput("\r");
+    assert.equal(chosen.length - before, reference.getNavigationState().canConfirm ? 1 : 0);
+    calls.length = 0;
+    themeCalls.length = 0;
+    const actual = picker.render(80);
+    const expected = reference.render(80);
+    const scrolls = reference.getNavigationState().hasMoreRows;
+    const split = expected.length - (scrolls ? 1 : 0);
+    const padding = actual.slice(split, 10 - (scrolls ? 1 : 0));
+    assert.ok(padding.length > 0);
+    assert.ok(
+      padding.every(line => line === ""),
+      "no styling or selection gutter on fill lines",
+    );
+    assert.ok(
+      themeCalls.every(text => text !== ""),
+      "fill never reaches a theme hook",
+    );
+    assert.deepEqual(
+      calls,
+      expected.slice(1, split).flatMap(line => {
+        const match = line.trimEnd().match(/[a-g]+$/);
+        return match ? [match[0][0]] : [];
+      }),
+      "cell context only exists for real rows",
+    );
+    if (scrolls) assert.equal(stripTerminalSequences(actual.at(-1)), expected.at(-1));
+    assert.deepEqual(picker.getPosition(), reference.getPosition());
+    assert.deepEqual(picker.getSelected(), reference.getSelected());
+    assert.deepEqual(picker.getNavigationState(), reference.getNavigationState());
+    const afterRender = chosen.length;
+    picker.handleInput("\r");
+    assert.equal(chosen.length - afterRender, reference.getNavigationState().canConfirm ? 1 : 0);
+  }
+});
+
 test("position lines default to visible and can be hidden without losing filtered position", () => {
   const defaults = make();
   assert.equal(plain(defaults).at(-1), "  (1/7)");
