@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 import { Table, SelectTable, sortRows } from "../dist/index.js";
 
 const plain = table => table.render(40).map(stripTerminalSequences);
@@ -38,7 +39,7 @@ test("rich normalization and layout equal scalar across split controls, CRLF and
         const rich = make(spans, { width, overflow }, { theme: recorder(calls) });
         const scalar = make(text, { width, overflow });
         assert.deepEqual(plain(rich), plain(scalar));
-        assert.ok(rich.render(40).every(line => visibleWidth(line) <= width));
+        assertLinesWithinWidth(rich.render(40), width);
       }
     }
   }

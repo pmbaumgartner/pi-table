@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Box, visibleWidth } from "@earendil-works/pi-tui";
+import { Box } from "@earendil-works/pi-tui";
+import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 import { Table } from "../dist/index.js";
 
 const columns = [
@@ -118,9 +119,7 @@ test("Unicode overflow stays width-bounded even when a wide glyph cannot fit", (
       padding: 0,
     });
     for (let available = 0; available <= 12; available++) {
-      for (const line of table.render(available)) {
-        assert.ok(visibleWidth(line) <= available, JSON.stringify({ line, available }));
-      }
+      assertLinesWithinWidth(table.render(available), available, `content width ${contentWidth}`);
     }
     if (contentWidth === 1) {
       assert.deepEqual(table.render(1).slice(0, 2), ["?", "?"]);
@@ -342,7 +341,7 @@ test("assembled rows remain bounded when combining clusters join cell boundaries
       const width = 2 + padding;
       const lines = table.render(width);
       assert.equal(lines.length, 1);
-      assert.ok(visibleWidth(lines[0]) <= width);
+      assertLinesWithinWidth(lines, width);
       assert.ok(lines[0].includes("\u0301\u093e"));
     }
   }
@@ -458,7 +457,7 @@ test("spanning deficits share automatic capacity with caps, fixed widths and ove
     "| abcdefghij...|",
     "+--------------+",
   ]);
-  assert.ok(constrained.every(line => visibleWidth(line) <= 16));
+  assertLinesWithinWidth(constrained, 16);
   const capped = new Table({
     ...options,
     columns: [options.columns[0], options.columns[1], auto("c", { maxWidth: 3 })],
@@ -559,13 +558,7 @@ test("bordered empty bodies span columns with appropriate joins and suppressed s
 });
 
 test("center alignment puts the odd spare space on the right", () => {
-  const table = new Table({
-    columns: [{ id: "a", header: "", width: 4, align: "center", value: r => r }],
-    rows: ["x"],
-    showHeader: false,
-    padding: 0,
-  });
-  assert.deepEqual(table.render(4), [" x  "]);
+  assert.deepEqual(single("x", 4, { align: "center" }), [" x  "]);
 });
 
 test("border overhead is required and all narrow styled states remain bounded", () => {
@@ -606,8 +599,7 @@ test("border overhead is required and all narrow styled states remain bounded", 
               expand: true,
             });
             for (let width = 0; width <= 24; width++) {
-              for (const line of table.render(width))
-                assert.ok(visibleWidth(line) <= width, `${border}: ${width}: ${line}`);
+              assertLinesWithinWidth(table.render(width), width, border);
             }
           }
       }
@@ -759,11 +751,11 @@ test("styling contexts cover padded multiline fillers and style cells, headers a
     ],
   );
   for (const [, c] of seen) assert.equal(c.row, rows[c.rowIndex]);
+  assertLinesWithinWidth(lines, 11);
   for (const line of lines) {
     const state = sgrCells(line + "!");
     assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null });
     for (const c of state.cells.filter(c => c.text === "|")) assert.equal(c.fg, null);
-    assert.ok(visibleWidth(line) <= 11);
   }
   const body = sgrCells(lines[4]).cells;
   assert.ok(body.slice(1, 5).every(c => c.fg === 31 && c.bg === 44));
@@ -790,12 +782,12 @@ test("current styling callbacks rebuild on invalidation; empty text and clipped 
     table.invalidate();
     const line = table.render(2)[0];
     assert.equal(sgrCells(line).cells[0].fg, next);
-    assert.ok(visibleWidth(line) <= 2);
+    assertLinesWithinWidth([line], 2);
     assert.equal(sgrCells(line + "!").cells.at(-1).bg, null);
   }
   table.setRows([{ a: "x", b: "\u0301\u093e" }]);
   const clipped = table.render(2)[0];
-  assert.ok(visibleWidth(clipped) <= 2);
+  assertLinesWithinWidth([clipped], 2);
   assert.ok(clipped.includes("x"));
   assert.equal(sgrCells(clipped + "!").cells.at(-1).bg, null);
   const empty = new Table({
@@ -834,7 +826,8 @@ test("responsive Unicode layout is deterministic after resize and invalidation",
     assert.deepEqual(table.render(width), expected);
     table.invalidate();
     assert.deepEqual(table.render(width), expected);
-    assert.ok(expected.every(line => visibleWidth(line) <= width && !line.includes("\x1b")));
+    assertLinesWithinWidth(expected, width);
+    assert.ok(expected.every(line => !line.includes("\x1b")));
   }
   assert.equal(rows[0].name, "東京 e\u0301 👩‍💻");
   assert.equal(rows[1].name, "\x1b]52;c;xxx\x07long-token\nend");
@@ -870,7 +863,7 @@ test("real Box preserves its background through styling callbacks and overflow c
   const box = new Box(1, 0, t => `\x1b[44m${t}\x1b[49m`);
   box.addChild(table);
   const line = box.render(4)[0];
-  assert.ok(visibleWidth(line) <= 4);
+  assertLinesWithinWidth([line], 4);
   assert.ok(line.includes("x"));
   assert.ok(!line.includes("\x1b[31m"));
   const state = sgrCells(line);

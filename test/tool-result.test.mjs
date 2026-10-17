@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
-import {
-  stripTerminalSequences,
-  visibleWidth,
-  truncateToWidth,
-  KeybindingsManager,
-  setKeybindings,
-} from "@earendil-works/pi-tui";
+import { stripTerminalSequences, KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
 import { keyHint, initTheme } from "@earendil-works/pi-coding-agent";
+import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 initTheme("dark", false);
 const bindings = {
   "app.tools.expand": { defaultKeys: "ctrl+o", description: "Toggle tool output" },
@@ -54,7 +49,7 @@ test("collapsed outcome and whole-row preview use Pi's exact remaining-todo hint
       collapsed.at(-1),
       `... (${previewDetails.todos.length - visibleTodos} more todos, ${stripTerminalSequences(keyHint("app.tools.expand", "to expand"))})`,
     );
-    assert.ok(collapsed.every(line => visibleWidth(line) <= width));
+    assertLinesWithinWidth(collapsed, width);
     assert.match(expanded.join("\n"), /Unique8/);
     assert.match(expanded.join("\n"), /end8/);
     assert.doesNotMatch(expanded.join("\n"), /more todos|omitted|shortened/);
@@ -139,15 +134,10 @@ test("collapsed responsive columns disclose hidden fields and restore on growth"
     const lines = plainLines(component, width);
     assert.equal(/ID/.test(lines[1]), !hidden.includes("ID"));
     assert.equal(/State/.test(lines[1]), !hidden.includes("State"));
-    assert.deepEqual(
-      lines.filter(line => line.startsWith("Hidden:") || line === "Hi..." || line === "Hid..."),
-      hidden.length
-        ? [
-            stripTerminalSequences(
-              truncateToWidth(`Hidden: ${hidden.join(" · ")} · widen to show`, width),
-            ),
-          ]
-        : [],
+    assertHiddenNotice(
+      lines,
+      width,
+      hidden.length ? `Hidden: ${hidden.join(" · ")} · widen to show` : "",
     );
   }
 });
@@ -166,7 +156,7 @@ test("resize, cache and invalidation preserve width bounds and refresh themed ce
     const component = todoResultView(details, expanded, false, false, activeTheme, "");
     for (const width of [120, 80, 60, 40, 39, 28, 27, 9, 2, 0, 28, 40, 80]) {
       const lines = component.render(width);
-      assert.ok(lines.every(line => visibleWidth(line) <= Math.min(100, width)));
+      assertLinesWithinWidth(lines, Math.min(100, width));
       const before = calls;
       assert.deepEqual(component.render(width), lines);
       // Summary and (when present) footer are restyled, but cached table cells are not.

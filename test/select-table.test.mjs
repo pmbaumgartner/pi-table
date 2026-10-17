@@ -9,6 +9,7 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import { SelectTable, sortRows } from "../dist/index.js";
+import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 
 const identity = text => text;
 const theme = {
@@ -410,7 +411,7 @@ test("cell themes receive current selection and focus across columns, scrolling 
       2,
       "both cells carry selection color",
     );
-    assert.ok(lines.every(line => visibleWidth(line) <= 40));
+    assertLinesWithinWidth(lines, 40);
   };
   check(["a", "b"], "a", true);
   picker.select("b"); // Same viewport: selection must not be cached.
@@ -846,10 +847,7 @@ test("single-line windowing uses full filtered dataset widths and survives resiz
   picker.select("g");
   for (const width of [80, 60, 12, 7, 3, 2, 1, 0, 80]) {
     const lines = picker.render(width);
-    assert.ok(
-      lines.every(line => visibleWidth(line) <= width),
-      `width ${width}`,
-    );
+    assertLinesWithinWidth(lines, width);
     assert.equal(picker.getSelected(), rows[6]);
     if (width >= 12) assert.match(lines.map(stripTerminalSequences).join("\n"), /→.*ggggggg/);
   }

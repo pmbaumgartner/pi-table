@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Table } from "../dist/index.js";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 
 test("only the most recent width is reused, with defensive output copies", () => {
   let values = 0;
@@ -215,7 +215,7 @@ test("setOptions changes presentation on the same table and keeps output width-b
   });
   assert.deepEqual(table.render(8), ["╭─────╮", "│empty│", "╰─────╯"]);
   for (const width of [0, 1, 2, 4, 8]) {
-    assert.ok(table.render(width).every(line => visibleWidth(line) <= width));
+    assertLinesWithinWidth(table.render(width), width);
   }
 });
 

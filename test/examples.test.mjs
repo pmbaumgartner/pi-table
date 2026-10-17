@@ -7,11 +7,10 @@ import {
   getKeybindings,
   setKeybindings,
   stripTerminalSequences,
-  visibleWidth,
-  truncateToWidth,
 } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
+import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@local/pi-table": new URL("../dist/index.js", import.meta.url).pathname },
@@ -75,10 +74,7 @@ function checkResponsive(component, primary) {
     200, 80, 60, 23, 22, 21, 20, 19, 18, 17, 16, 15, 9, 7, 0, 15, 16, 17, 20, 21, 22, 200,
   ]) {
     const lines = component.render(width);
-    assert.ok(
-      lines.every(line => visibleWidth(line) <= width),
-      `bounded at ${width}`,
-    );
+    assertLinesWithinWidth(lines, width);
     const plain = lines.map(stripTerminalSequences).join("\n");
     if (width >= 8) {
       assert.match(plain, primary);
@@ -108,15 +104,10 @@ test("task priorities disclose omitted fields and restore on growth", () => {
     const lines = view.render(width).map(stripTerminalSequences);
     assert.equal(/Running/.test(lines.join("\n")), !hidden.includes("Status"));
     assert.equal(/0s/.test(lines.join("\n")), !hidden.includes("Time"));
-    assert.deepEqual(
-      lines.filter(line => line.startsWith("Hidden:")),
-      hidden.length
-        ? [
-            stripTerminalSequences(
-              truncateToWidth(`Hidden: ${hidden.join(" · ")} · widen to show`, width),
-            ),
-          ]
-        : [],
+    assertHiddenNotice(
+      lines,
+      width,
+      hidden.length ? `Hidden: ${hidden.join(" · ")} · widen to show` : "",
     );
   }
 });
@@ -128,7 +119,7 @@ test("task minimum layouts retain full wrapped names", () => {
   ]);
   for (const width of [21, 20, 16, 15, 8, 16, 21]) {
     const lines = table.render(width);
-    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    assertLinesWithinWidth(lines, width);
     const output = lines.slice(1).join(" ").replace(/\s+/g, " ");
     assert.match(output, /Build/);
     assert.match(output, /Check/);
@@ -172,7 +163,7 @@ test("responsive view preserves multiline names, compact ellipsis and render cac
   const narrow = view.render(40);
   assert.ok(narrow.length > view.render(80).length, "primary names wrap at narrow widths");
   assert.match(narrow.map(stripTerminalSequences).join("\n"), /第二行/);
-  assert.ok(narrow.every(line => visibleWidth(line) <= 40));
+  assertLinesWithinWidth(narrow, 40);
   assert.equal(stripTerminalSequences(view.render(7)[0]), "Need...");
   assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
   table.setRows([{ id: "new", name: "New task", status: "Done", seconds: 4 }]);
@@ -482,7 +473,7 @@ test("picker preserves task identity through sorting, refresh and width-only res
   picker.updateRows(refreshed);
   for (const width of [80, 60, 80]) {
     const lines = picker.render(width);
-    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    assertLinesWithinWidth(lines, width);
     assert.match(lines.map(stripTerminalSequences).join("\n"), /Task 02 refreshed/);
     assert.ok(lines.length <= 18, "framed five-row picker fits a 20-row terminal with margins");
   }
@@ -580,7 +571,7 @@ test("picker frames 80/60-column and short screens, shedding optional hints firs
       );
       assert.equal(lines.at(-2), "");
       assert.match(lines.at(-1), /^─+$/);
-      assert.ok(lines.every(line => visibleWidth(line) <= width));
+      assertLinesWithinWidth(lines, width);
       assert.equal(lines.at(-3).includes("ctrl+s sort"), width === 80);
     }
   }
@@ -641,7 +632,7 @@ test("picker responsive minima include its selection gutter", t => {
       );
     }
     const lines = picker.render(width).map(stripTerminalSequences);
-    assert.ok(lines.every(line => visibleWidth(line) <= width));
+    assertLinesWithinWidth(lines, width);
     const header = lines.find(line => /Task ↑/.test(line)) ?? "";
     assert.equal(/Status/.test(header), width >= 19);
     assert.equal(/Time/.test(header), width >= 24);
