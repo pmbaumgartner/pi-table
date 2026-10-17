@@ -232,6 +232,12 @@ updates and reordering.
 
 - `setRows(rows)` preserves selection by ID across replacement or reordering.
 - `setFilter(predicate | undefined)` filters the full row set or clears filtering.
+- `setOptions({ emptyText?, padding?, border?, showHeader?, expand? })` merges presentation
+  settings without replacing rows, filtering or selection. Omitted settings are retained;
+  explicit `undefined` restores their defaults (`emptyText` defaults to `"No matching rows"`).
+  Scroll offset is retained unless the new height capacity requires adjustment to keep
+  selection visible and the viewport filled. Invalid sizing throws the same `RangeError`
+  as construction, leaving settings and state unchanged. Request a host redraw afterward.
 - `getSelected(): Row | null` and `select(id)` read/change the visible selection.
 - `moveBy(delta, { wrap?: boolean }?)` moves by a safe-integer delta through filtered
   rows, wrapping by default; `{ wrap: false }` clamps at the first/last row.

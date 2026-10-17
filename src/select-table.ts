@@ -87,13 +87,16 @@ export class SelectTable<Row> implements Component {
     }));
   }
 
-  private tableOptions(rows: readonly Row[]): TableOptions<Row> {
+  private tableOptions(
+    rows: readonly Row[],
+    options: SelectTableOptions<Row> = this.options,
+  ): TableOptions<Row> {
     return {
-      ...this.options,
+      ...options,
       columns: this.columns,
       rows,
       showRowSeparators: false,
-      emptyText: singleLine(this.options.emptyText ?? "No matching rows"),
+      emptyText: singleLine(options.emptyText ?? "No matching rows"),
       theme: {
         ...this.tableTheme,
         cell: (text, context) =>
@@ -345,6 +348,24 @@ export class SelectTable<Row> implements Component {
       );
     }
     return lines;
+  }
+
+  /** Merge presentation settings; undefined restores defaults. Retain state, adjusting scroll only to fit. */
+  setOptions(
+    options: Partial<
+      Pick<TableOptions<Row>, "emptyText" | "padding" | "border" | "showHeader" | "expand">
+    >,
+  ): void {
+    const next = { ...this.options, ...options };
+    // Table validates before committing; a rejected update leaves both configurations intact.
+    this.table.setOptions(
+      this.tableOptions(
+        this.visible.map(entry => entry.row),
+        next,
+      ),
+    );
+    Object.assign(this.options, options);
+    this.keepVisible();
   }
 
   setColumns(columns: readonly TableColumn<Row>[]): void {

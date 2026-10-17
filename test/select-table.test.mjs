@@ -140,6 +140,108 @@ test("viewport resizing retains selected identity and adjusts paging and filtere
   assert.deepEqual(picker.getPosition(), { index: 0, total: 0 });
 });
 
+test("presentation updates merge, rerender and preserve filtered selection and scroll", () => {
+  let changes = 0;
+  const seen = [];
+  const cellTheme = {
+    cell: (text, { row }) => {
+      seen.push(row.id);
+      return text;
+    },
+  };
+  const picker = make({ theme: cellTheme, onSelectionChange: () => changes++ });
+  const prepare = table => {
+    table.setFilter(row => row.id !== "a");
+    table.select("f");
+    table.select("e"); // Keep d/e/f in view, with selection in the middle.
+  };
+  prepare(picker);
+  const beforeChanges = changes;
+  let settings = {};
+  for (const update of [
+    { emptyText: "No matches" },
+    { border: "ascii" },
+    { padding: 2 },
+    { showHeader: false },
+    { expand: true },
+    { border: undefined, padding: undefined, showHeader: undefined, expand: undefined },
+  ]) {
+    picker.render(40); // Warm the old layout cache.
+    picker.setOptions(update);
+    settings = { ...settings, ...update };
+    const expected = make(settings);
+    prepare(expected);
+    seen.length = 0;
+    assert.deepEqual(plain(picker, 40), plain(expected, 40));
+    assert.deepEqual(seen, ["d", "e", "f"], "scroll offset is retained");
+    assert.equal(picker.getSelected(), rows[4]);
+    assert.deepEqual(picker.getPosition(), { index: 4, total: 6 });
+    assert.equal(changes, beforeChanges);
+  }
+  picker.setRows(rows.slice());
+  assert.deepEqual(picker.getPosition(), { index: 4, total: 6 }, "filter survives row updates");
+});
+
+test("empty text updates normalize lines, retain themes and restore defaults", () => {
+  const calls = [];
+  const picker = make({
+    selectTheme: { ...theme, noMatch: text => (calls.push(text), text) },
+  });
+  picker.setFilter(() => false);
+  plain(picker);
+  picker.setOptions({ emptyText: "No\nmatches" });
+  assert.match(plain(picker).join("\n"), /No matches/);
+  assert.equal(calls.at(-1), "No matches");
+  picker.setOptions({ emptyText: "" });
+  assert.deepEqual(plain(picker), ["  Name"]);
+  picker.setOptions({ emptyText: undefined });
+  assert.match(plain(picker).join("\n"), /No matching rows/);
+  picker.setFilter(undefined);
+  assert.equal(picker.getPosition().total, rows.length);
+});
+
+test("presentation chrome updates recalculate height budgets and keep selection visible", () => {
+  const picker = make({ maxVisible: undefined, maxHeight: 7 });
+  picker.select("f");
+  picker.setOptions({ border: "square" }); // Two rows fit after chrome and scroll info.
+  assert.equal(plain(picker).length, 7);
+  assert.match(plain(picker).join("\n"), /→.*ffffff/);
+  picker.pageUp();
+  assert.equal(picker.getSelected(), rows[3]);
+  picker.setOptions({ showHeader: false }); // Four rows now fit.
+  picker.pageDown();
+  assert.equal(picker.getSelected(), rows[6]);
+  assert.ok(plain(picker).length <= 7);
+  assert.match(plain(picker).join("\n"), /→.*ggggggg/);
+});
+
+test("invalid presentation updates throw construction RangeErrors without changing state", () => {
+  const picker = make();
+  picker.setFilter(row => row.id !== "a");
+  picker.select("f");
+  const before = plain(picker);
+  for (const padding of [-1, 0.5, Infinity, NaN, 10001]) {
+    let constructionError;
+    assert.throws(
+      () => make({ padding }),
+      error => {
+        constructionError = error;
+        return error instanceof RangeError;
+      },
+    );
+    assert.throws(
+      () => picker.setOptions({ padding, border: "square", showHeader: false }),
+      error => error instanceof RangeError && error.message === constructionError.message,
+    );
+    assert.deepEqual(plain(picker), before);
+    assert.equal(picker.getSelected(), rows[5]);
+    assert.deepEqual(picker.getPosition(), { index: 5, total: 6 });
+  }
+  picker.setOptions({ expand: true });
+  assert.match(plain(picker).join("\n"), /Name/, "rejected header setting was not committed");
+  assert.ok(plain(picker).every(line => !line.includes("|")));
+});
+
 test("unbordered selection text starts immediately after the two-cell gutter", () => {
   const picker = make({ rows: [rows[0]], maxVisible: 1 });
   picker.focused = true;
