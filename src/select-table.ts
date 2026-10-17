@@ -17,6 +17,8 @@ export interface SelectTableOptions<Row> extends Omit<
   maxVisible?: number;
   /** Nonnegative safe integer line budget for the entire selector, including scroll info. */
   maxHeight?: number;
+  /** Show the overflow position line (default true); does not affect getPosition(). */
+  showPosition?: boolean;
   /** Stable, unique, nonempty IDs. Order and IDs are snapshotted; row references are retained. */
   getRowId: (row: Row) => string;
   selectTheme: SelectListTheme;
@@ -243,7 +245,13 @@ export class SelectTable<Row> implements Component {
     if (this.options.maxHeight === undefined) return cap;
     const available = this.options.maxHeight - this.overhead();
     const count = Math.min(cap, available);
-    return Math.max(0, Math.min(cap, available - (this.visible.length > count ? 1 : 0)));
+    return Math.max(
+      0,
+      Math.min(
+        cap,
+        available - (this.options.showPosition !== false && this.visible.length > count ? 1 : 0),
+      ),
+    );
   }
 
   /** Resize the row cap without losing selection; any maxHeight budget still applies. */
@@ -314,7 +322,7 @@ export class SelectTable<Row> implements Component {
     }
     const count = this.rowCapacity();
     if (width === 0 || count === 0) return [];
-    const scrolls = this.visible.length > count;
+    const scrolls = this.options.showPosition !== false && this.visible.length > count;
     const border = (this.options.border ?? "none") !== "none";
     const header = this.options.showHeader !== false;
     const firstRow = (border ? 1 : 0) + (header ? 1 + (border ? 1 : 0) : 0);

@@ -78,6 +78,39 @@ test("total line budgets include borders, headers, empty messages and conditiona
   }
 });
 
+test("position lines default to visible and can be hidden without losing filtered position", () => {
+  const defaults = make();
+  assert.equal(plain(defaults).at(-1), "  (1/7)");
+  assert.deepEqual(plain(make({ showPosition: true })), plain(defaults));
+
+  const picker = make({
+    showPosition: false,
+    selectTheme: { ...theme, scrollInfo: () => assert.fail("hidden position styling") },
+  });
+  assert.deepEqual(plain(picker), plain(defaults).slice(0, -1));
+  picker.select("f");
+  assert.deepEqual(picker.getPosition(), { index: 6, total: 7 });
+  assert.ok(plain(picker).some(line => line.startsWith("→ ffffff")));
+  picker.setFilter(row => row.id !== "a");
+  assert.deepEqual(picker.getPosition(), { index: 5, total: 6 });
+  assert.equal(plain(picker).length, 4);
+});
+
+test("hidden position lines use no height budget and paging uses the reclaimed row", () => {
+  const picker = make({ showPosition: false, maxVisible: undefined, maxHeight: 4 });
+  assert.deepEqual(plain(picker), plain(make()).slice(0, -1));
+  picker.pageDown();
+  assert.deepEqual(picker.getPosition(), { index: 4, total: 7 });
+  assert.equal(plain(picker).length, 4);
+  assert.equal(picker.getNavigationState().hasMoreRows, true);
+  picker.setMaxHeight(2); // Header plus one row is usable without position chrome.
+  assert.equal(plain(picker).length, 2);
+  assert.ok(plain(picker).some(line => line.startsWith("→ dddd")));
+  assert.equal(picker.getNavigationState().canConfirm, true);
+  picker.setMaxHeight(1);
+  assert.deepEqual(plain(picker), []);
+});
+
 test("height resizing and filtering recalculate paging, preserve selection and honor a row cap", () => {
   const picker = make({ maxVisible: undefined, maxHeight: 5 });
   picker.pageDown(); // Header + three rows + position.

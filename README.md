@@ -213,6 +213,8 @@ Supply `maxHeight` (a nonnegative safe integer total line budget), `maxVisible`
 The height budget always wins over the row cap. For nonempty results, the minimum
 budget is one data row, one header line when enabled, two border lines plus a
 header separator when bordered, and one position line if any rows would be hidden.
+Set `showPosition: false` to omit that line and its height reservation when the screen
+shows position elsewhere. It defaults to `true`; `getPosition()` works in either mode.
 Empty results need room for the empty message and the same chrome (no position line).
 Below this minimum, `render()` returns `[]`; selection input is disabled but cancel
 still works. Selection is retained for recovery when the budget grows. These
