@@ -11,6 +11,7 @@ import {
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
 import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
+import { decodeSgr } from "./helpers/sgr.mjs";
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@local/pi-table": new URL("../dist/index.js", import.meta.url).pathname },
@@ -255,28 +256,8 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
     [undefined, "Running ", true],
     ["success", "Done    ", false],
   ]);
-  // Interpret the self-closing test styles at each visible character.
-  const states = line => {
-    let fg = null,
-      bold = false;
-    const result = [];
-    for (const token of (line + "!").match(/\x1b\[[\d;]*m|[^\x1b]/gu)) {
-      if (token.startsWith("\x1b")) {
-        for (const code of token.slice(2, -1).split(";").map(Number)) {
-          if (code === 0) {
-            fg = null;
-            bold = false;
-          } else if (code === 1) bold = true;
-          else if (code === 22) bold = false;
-          else if (code === 39) fg = null;
-          else if (code >= 30 && code <= 37) fg = code;
-        }
-      } else result.push({ fg, bold });
-    }
-    return result;
-  };
   for (const [index, line] of first.entries()) {
-    const cells = states(line);
+    const { cells } = decodeSgr(line + "!");
     assert.ok(
       cells
         .slice(0, 4)
@@ -292,18 +273,18 @@ test("live row-value styling emphasizes only statuses and isolates multiline seg
   const next = table.render(15);
   assert.deepEqual(next.map(stripTerminalSequences), first.map(stripTerminalSequences));
   assert.ok(
-    states(next[0])
-      .slice(4, 12)
+    decodeSgr(next[0] + "!")
+      .cells.slice(4, 12)
       .every(c => c.fg === 34 && !c.bold),
   );
   assert.ok(
-    states(next[2])
-      .slice(4, 12)
+    decodeSgr(next[2] + "!")
+      .cells.slice(4, 12)
       .every(c => c.fg === null && c.bold),
   );
   assert.ok(
-    states(next[3])
-      .slice(4, 12)
+    decodeSgr(next[3] + "!")
+      .cells.slice(4, 12)
       .every(c => c.fg === 36 && !c.bold),
   );
 });

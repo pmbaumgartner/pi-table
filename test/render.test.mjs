@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Box } from "@earendil-works/pi-tui";
 import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
+import { decodeSgr } from "./helpers/sgr.mjs";
 import { Table } from "../dist/index.js";
 
 const columns = [
@@ -606,29 +607,15 @@ test("border overhead is required and all narrow styled states remain bounded", 
   }
 });
 
-// Interpret observable SGR state at each visible character, including padding.
-function sgrCells(line) {
-  let fg = null,
-    bg = null,
-    bold = false;
-  const cells = [];
-  for (const token of line.match(/\x1b\[[\d;]*m|[^\x1b]/gu) ?? []) {
-    if (token.startsWith("\x1b")) {
-      for (const code of token.slice(2, -1).split(";").map(Number)) {
-        if (code === 0) {
-          fg = null;
-          bg = null;
-          bold = false;
-        } else if (code === 1) bold = true;
-        else if (code === 22) bold = false;
-        else if (code === 39) fg = null;
-        else if (code === 49) bg = null;
-        else if (code >= 30 && code <= 37) fg = code;
-        else if (code >= 40 && code <= 47) bg = code;
-      }
-    } else cells.push({ text: token, fg, bg });
-  }
-  return { cells, fg, bg, bold };
+function assertSgrText(lines, expectedLines) {
+  assert.deepEqual(
+    lines.map(line =>
+      decodeSgr(line)
+        .cells.map(cell => cell.text)
+        .join(""),
+    ),
+    expectedLines,
+  );
 }
 
 test("empty-message styling callbacks receive normalized physical lines and close spanning styles", () => {
@@ -658,25 +645,18 @@ test("empty-message styling callbacks receive normalized physical lines and clos
   });
   const lines = table.render(7);
   assert.deepEqual(seen, [["ab..."], ["     "], ["x    "]]);
-  assert.deepEqual(
-    lines.map(l =>
-      sgrCells(l)
-        .cells.map(c => c.text)
-        .join(""),
-    ),
-    plain,
-  );
+  assertSgrText(lines, plain);
   for (const line of lines.slice(1, -1)) {
-    const state = sgrCells(line + "!");
+    const state = decodeSgr(line + "!");
     assert.ok(state.cells.slice(1, 6).every(c => c.fg === 37 && c.bg === 44));
     for (const c of state.cells.filter(c => c.text === "|")) {
       assert.equal(c.fg, 34);
       assert.equal(c.bg, null);
     }
-    assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null });
+    assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null, bold: false });
   }
   table.setTheme({ emptyText: t => "\x1b[32m" + t + "\x1b[39m" });
-  assert.equal(sgrCells(table.render(7)[1]).cells[1].fg, 32);
+  assert.equal(decodeSgr(table.render(7)[1]).cells[1].fg, 32);
   const bare = new Table({
     ...options,
     border: "none",
@@ -684,15 +664,8 @@ test("empty-message styling callbacks receive normalized physical lines and clos
       emptyText: t => "\x1b[37m" + t + "\x1b[39m",
     },
   }).render(5);
-  assert.deepEqual(
-    bare.map(l =>
-      sgrCells(l)
-        .cells.map(c => c.text)
-        .join(""),
-    ),
-    ["ab...", "", "x"],
-  );
-  assert.ok(bare.every(l => sgrCells(l + "!").cells.at(-1).fg === null));
+  assertSgrText(bare, ["ab...", "", "x"]);
+  assert.ok(bare.every(l => decodeSgr(l + "!").cells.at(-1).fg === null));
 });
 
 test("styling contexts cover padded multiline fillers and style cells, headers and borders", () => {
@@ -726,14 +699,7 @@ test("styling contexts cover padded multiline fillers and style cells, headers a
     },
   });
   const lines = table.render(11);
-  assert.deepEqual(
-    lines.map(l =>
-      sgrCells(l)
-        .cells.map(c => c.text)
-        .join(""),
-    ),
-    plain,
-  );
+  assertSgrText(lines, plain);
   assert.deepEqual(
     headers.map(h => h[1]),
     ["a", "b", "a", "b"],
@@ -753,16 +719,16 @@ test("styling contexts cover padded multiline fillers and style cells, headers a
   for (const [, c] of seen) assert.equal(c.row, rows[c.rowIndex]);
   assertLinesWithinWidth(lines, 11);
   for (const line of lines) {
-    const state = sgrCells(line + "!");
-    assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null });
+    const state = decodeSgr(line + "!");
+    assert.deepEqual(state.cells.at(-1), { text: "!", fg: null, bg: null, bold: false });
     for (const c of state.cells.filter(c => c.text === "|")) assert.equal(c.fg, null);
   }
-  const body = sgrCells(lines[4]).cells;
+  const body = decodeSgr(lines[4]).cells;
   assert.ok(body.slice(1, 5).every(c => c.fg === 31 && c.bg === 44));
   assert.ok(body.slice(5).every(c => c.fg === null && c.bg === null));
   table.setTheme({ border: t => "\x1b[32;45m" + t + "\x1b[39;49m" });
   for (const line of table.render(11)) {
-    const state = sgrCells(line + "!");
+    const state = decodeSgr(line + "!");
     assert.equal(state.cells.at(-1).bg, null);
     for (const c of state.cells.filter(c => c.text === "|")) assert.equal(c.bg, 45);
   }
@@ -781,15 +747,15 @@ test("current styling callbacks rebuild on invalidation; empty text and clipped 
     color = next;
     table.invalidate();
     const line = table.render(2)[0];
-    assert.equal(sgrCells(line).cells[0].fg, next);
+    assert.equal(decodeSgr(line).cells[0].fg, next);
     assertLinesWithinWidth([line], 2);
-    assert.equal(sgrCells(line + "!").cells.at(-1).bg, null);
+    assert.equal(decodeSgr(line + "!").cells.at(-1).bg, null);
   }
   table.setRows([{ a: "x", b: "\u0301\u093e" }]);
   const clipped = table.render(2)[0];
   assertLinesWithinWidth([clipped], 2);
   assert.ok(clipped.includes("x"));
-  assert.equal(sgrCells(clipped + "!").cells.at(-1).bg, null);
+  assert.equal(decodeSgr(clipped + "!").cells.at(-1).bg, null);
   const empty = new Table({
     ...options,
     rows: [],
@@ -803,7 +769,7 @@ test("current styling callbacks rebuild on invalidation; empty text and clipped 
     },
   }).render(5);
   assert.ok(empty.every(l => !l.includes("]52")));
-  const message = sgrCells(empty[1]).cells;
+  const message = decodeSgr(empty[1]).cells;
   assert.ok(message.filter(c => c.text === "O" || c.text === "K").every(c => c.bg === null));
 });
 
@@ -846,10 +812,10 @@ test("real Box preserves its background through styling callbacks and overflow c
     const box = new Box(1, 0, t => `\x1b[44m${t}\x1b[49m`);
     box.addChild(table);
     for (const line of box.render(12)) {
-      const state = sgrCells(line);
+      const state = decodeSgr(line);
       assert.ok(state.cells.every(c => c.bg === 44));
-      assert.equal(state.fg, null);
-      assert.equal(state.bold, false);
+      assert.equal(state.finalState.fg, null);
+      assert.equal(state.finalState.bold, false);
     }
     assert.ok(box.render(12)[1].includes("\x1b[1m"));
   }
@@ -866,7 +832,7 @@ test("real Box preserves its background through styling callbacks and overflow c
   assertLinesWithinWidth([line], 4);
   assert.ok(line.includes("x"));
   assert.ok(!line.includes("\x1b[31m"));
-  const state = sgrCells(line);
+  const state = decodeSgr(line);
   assert.ok(state.cells.every(c => c.bg === 44 && c.fg === null));
-  assert.equal(state.bold, false);
+  assert.equal(state.finalState.bold, false);
 });
