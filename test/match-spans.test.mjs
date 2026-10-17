@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { makePlainSelectTheme } from "./helpers/select-fixtures.mjs";
 import { matchSpans, Table, SelectTable } from "../dist/index.js";
 
 const marked = text => ({ text, style: "match" });
@@ -81,13 +82,7 @@ test("Table and SelectTable resolve highlighted spans through their theme hook",
       columns: [{ id: "title", header: "Title", value: row => matchSpans(row.title, "BUILD") }],
       getRowId: row => row.id,
       maxVisible: 5,
-      selectTheme: {
-        selectedPrefix: text => text,
-        selectedText: text => text,
-        description: text => text,
-        scrollInfo: text => text,
-        noMatch: text => text,
-      },
+      selectTheme: makePlainSelectTheme(),
       showHeader: false,
       padding: 0,
       theme: {

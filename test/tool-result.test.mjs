@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
 import { createJiti } from "jiti";
-import { stripTerminalSequences, KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { keyHint, initTheme } from "@earendil-works/pi-coding-agent";
 import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
+import { installTestKeybindings } from "./helpers/select-fixtures.mjs";
 initTheme("dark", false);
 const bindings = {
   "app.tools.expand": { defaultKeys: "ctrl+o", description: "Toggle tool output" },
 };
-setKeybindings(new KeybindingsManager(bindings));
+installTestKeybindings({ after }, bindings);
 const {
   default: extension,
   todoResultView,
@@ -79,13 +80,9 @@ test("oversized todos stay whole and remaining-row counts refresh on resize", ()
   assert.equal((expanded.match(/界/g) ?? []).length, 800);
 });
 
-test("expand hint follows the configured host binding", () => {
-  setKeybindings(new KeybindingsManager(bindings, { "app.tools.expand": "ctrl+e" }));
-  try {
-    assert.match(plain(view()), /ctrl\+e to expand/);
-  } finally {
-    setKeybindings(new KeybindingsManager(bindings));
-  }
+test("expand hint follows the configured host binding", t => {
+  installTestKeybindings(t, bindings, { "app.tools.expand": "ctrl+e" });
+  assert.match(plain(view()), /ctrl\+e to expand/);
 });
 
 test("short and empty results have no false omission or shortening notices in either mode", () => {

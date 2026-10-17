@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { makePlainSelectTheme } from "./helpers/select-fixtures.mjs";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 import { Table, SelectTable, sortRows } from "../dist/index.js";
@@ -193,14 +194,6 @@ test("protected natural widths and live-theme invalidation retain source tokens"
 });
 
 test("picker flattening retains tokens and supplies current selection/focus context", () => {
-  const identity = text => text;
-  const selectTheme = {
-    selectedPrefix: identity,
-    selectedText: identity,
-    description: identity,
-    scrollInfo: identity,
-    noMatch: identity,
-  };
   const rows = [{ id: "a" }, { id: "b" }];
   const spans = [
     { text: " \r", style: "trim" },
@@ -212,7 +205,7 @@ test("picker flattening retains tokens and supplies current selection/focus cont
     rows,
     getRowId: row => row.id,
     maxVisible: 2,
-    selectTheme,
+    selectTheme: makePlainSelectTheme(),
     columns: [{ id: "title", header: "Title", width: 6, value: () => spans }],
     showHeader: false,
     theme: recorder(calls),

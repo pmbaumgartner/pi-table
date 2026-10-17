@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
-import {
-  KeybindingsManager,
-  TUI_KEYBINDINGS,
-  getKeybindings,
-  setKeybindings,
-  stripTerminalSequences,
-} from "@earendil-works/pi-tui";
+import { TUI_KEYBINDINGS, getKeybindings, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
 import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 import { decodeSgr } from "./helpers/sgr.mjs";
+import { installTestKeybindings } from "./helpers/select-fixtures.mjs";
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@local/pi-table": new URL("../dist/index.js", import.meta.url).pathname },
@@ -390,11 +385,12 @@ test("packed widget uses replaced Pi host themes on invalidation and row updates
   assert.equal(redraws, 2);
 });
 
-function pickerFixture(t, overrides = {}, rows = screenTasks(), terminal = { rows: 20 }) {
+function initPickerHost(t, overrides = {}) {
   initTheme("dark", false);
-  const previous = getKeybindings();
-  setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, overrides));
-  t.after(() => setKeybindings(previous));
+  installTestKeybindings(t, TUI_KEYBINDINGS, overrides);
+}
+
+function pickerFixture(rows = screenTasks(), terminal = { rows: 20 }) {
   const results = [];
   let redraws = 0;
   const picker = createTaskPicker(
@@ -408,7 +404,8 @@ function pickerFixture(t, overrides = {}, rows = screenTasks(), terminal = { row
 }
 
 test("picker keeps status adjacent at normal and wide terminal widths", t => {
-  const { picker } = pickerFixture(t);
+  initPickerHost(t);
+  const { picker } = pickerFixture();
   for (const width of [80, 84, 200]) {
     const lines = picker.render(width).map(stripTerminalSequences);
     const row = lines.find(line => line.includes("Task 01"));
@@ -417,11 +414,12 @@ test("picker keeps status adjacent at normal and wide terminal widths", t => {
 });
 
 test("picker uses globally configured keys and matching hints without stealing sorting conflicts", t => {
-  const { picker, output, results } = pickerFixture(t, {
+  initPickerHost(t, {
     "tui.select.down": "ctrl+s",
     "tui.select.confirm": "ctrl+y",
     "tui.select.cancel": ["ctrl+x", "ctrl+c"],
   });
+  const { picker, output, results } = pickerFixture();
   assert.match(output(), /ctrl\+x\/ctrl\+c cancel/);
   assert.match(output(), /ctrl\+y select/);
   assert.match(output(), /ctrl\+s navigate/);
@@ -435,17 +433,15 @@ test("picker uses globally configured keys and matching hints without stealing s
 });
 
 test("picker omits hints for unbound actions and singleton navigation", t => {
-  const { output } = pickerFixture(
-    t,
-    { "tui.select.confirm": [], "tui.select.cancel": [] },
-    screenTasks().slice(0, 1),
-  );
+  initPickerHost(t, { "tui.select.confirm": [], "tui.select.cancel": [] });
+  const { output } = pickerFixture(screenTasks().slice(0, 1));
   assert.equal(output().split("\n").at(-3).trim(), "");
 });
 
 test("picker preserves task identity through sorting, refresh and width-only resizing", t => {
   const rows = screenTasks();
-  const { picker, results, output, redraws } = pickerFixture(t, {}, rows);
+  initPickerHost(t);
+  const { picker, results, output, redraws } = pickerFixture(rows);
   picker.handleInput("\x1b[B");
   picker.handleInput("\x13");
   assert.match(output(), /task descending/);
@@ -464,7 +460,8 @@ test("picker preserves task identity through sorting, refresh and width-only res
 });
 
 test("picker delegates focus and navigation and closes only once on cancellation or disposal", t => {
-  const { picker, results, output } = pickerFixture(t);
+  initPickerHost(t);
+  const { picker, results, output } = pickerFixture();
   picker.focused = false;
   assert.equal(output().split("\n").at(-3).trim(), "", "unfocused input has no actionable hints");
   picker.handleInput("\x1b[B");
@@ -475,11 +472,11 @@ test("picker delegates focus and navigation and closes only once on cancellation
   picker.handleInput("\x1b");
   assert.deepEqual(results, [screenTasks()[0]]);
 
-  const canceled = pickerFixture(t);
+  const canceled = pickerFixture();
   canceled.picker.handleInput("\x1b");
   canceled.picker.handleInput("\r");
   assert.deepEqual(canceled.results, [undefined]);
-  const disposed = pickerFixture(t);
+  const disposed = pickerFixture();
   disposed.picker.dispose();
   disposed.picker.handleInput("\r");
   disposed.picker.updateRows([]);
@@ -487,7 +484,8 @@ test("picker delegates focus and navigation and closes only once on cancellation
 });
 
 test("picker renders single-line tasks, statuses, and empty state with usable cancellation", t => {
-  const { picker, output, results } = pickerFixture(t);
+  initPickerHost(t);
+  const { picker, output, results } = pickerFixture();
   assert.ok(screenTasks().every(row => !row.name.includes("\n")));
   assert.match(output(), /Running/);
   assert.match(output(), /Queued/);
@@ -503,7 +501,8 @@ test("picker renders single-line tasks, statuses, and empty state with usable ca
 });
 
 test("picker filters typed text, edits it, and retains matching selection through refresh and sort", t => {
-  const { picker, output, results } = pickerFixture(t);
+  initPickerHost(t);
+  const { picker, output, results } = pickerFixture();
   picker.handleInput("\x1b[B"); // Task 02 is still a match for 0.
   picker.handleInput("0");
   assert.match(output(), /Task picker · 2\/11/);
@@ -533,7 +532,8 @@ test("picker filters typed text, edits it, and retains matching selection throug
 
 test("picker frames 80/60-column and short screens, shedding optional hints first", t => {
   const terminal = { rows: 20 };
-  const { picker, output, results } = pickerFixture(t, {}, screenTasks(), terminal);
+  initPickerHost(t);
+  const { picker, output, results } = pickerFixture(screenTasks(), terminal);
   for (const height of [20, 16, 14, 20]) {
     terminal.rows = height;
     for (const width of [80, 60]) {
@@ -566,7 +566,7 @@ test("picker frames 80/60-column and short screens, shedding optional hints firs
 });
 
 test("picker command distinguishes chosen task from cancellation and reopens fresh", async t => {
-  pickerFixture(t);
+  initPickerHost(t);
   const open = registration(screenExample).commands.get("table-screen");
   let component;
   let completions = 0;
@@ -603,7 +603,8 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
 
 test("picker responsive minima include its selection gutter", t => {
   const terminal = { rows: 20 };
-  const { picker } = pickerFixture(t, {}, screenTasks(), terminal);
+  initPickerHost(t);
+  const { picker } = pickerFixture(screenTasks(), terminal);
   for (const width of [24, 23, 22, 18, 17, 18, 23]) {
     for (const height of [14, 16, 20]) {
       terminal.rows = height;

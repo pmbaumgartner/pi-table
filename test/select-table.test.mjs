@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   getKeybindings,
-  setKeybindings,
   KeybindingsManager,
   TUI_KEYBINDINGS,
   stripTerminalSequences,
@@ -10,14 +9,16 @@ import {
 } from "@earendil-works/pi-tui";
 import { SelectTable, sortRows } from "../dist/index.js";
 import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
+import { installTestKeybindings, makePlainSelectTheme } from "./helpers/select-fixtures.mjs";
 
-const identity = text => text;
-const theme = {
-  selectedPrefix: identity,
-  selectedText: identity,
-  description: identity,
-  scrollInfo: identity,
-  noMatch: identity,
+const theme = makePlainSelectTheme();
+const navigationBindings = {
+  "tui.select.up": "u",
+  "tui.select.down": "d",
+  "tui.select.pageUp": "b",
+  "tui.select.pageDown": "f",
+  "tui.select.confirm": "y",
+  "tui.select.cancel": "x",
 };
 const rows = Array.from("abcdefg", (id, index) => ({ id, name: id.repeat(index + 1) }));
 const columns = [
@@ -34,7 +35,7 @@ const make = (options = {}) =>
     rows,
     getRowId: row => row.id,
     maxVisible: 3,
-    selectTheme: theme,
+    selectTheme: makePlainSelectTheme(),
     ...options,
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
@@ -180,7 +181,7 @@ test("position lines default to visible and can be hidden without losing filtere
 
   const picker = make({
     showPosition: false,
-    selectTheme: { ...theme, scrollInfo: () => assert.fail("hidden position styling") },
+    selectTheme: makePlainSelectTheme({ scrollInfo: () => assert.fail("hidden position styling") }),
   });
   assert.deepEqual(plain(picker), plain(defaults).slice(0, -1));
   picker.select("f");
@@ -313,7 +314,7 @@ test("presentation updates merge, rerender and preserve filtered selection and s
 test("empty text updates normalize lines, retain themes and restore defaults", () => {
   const calls = [];
   const picker = make({
-    selectTheme: { ...theme, noMatch: text => (calls.push(text), text) },
+    selectTheme: makePlainSelectTheme({ noMatch: text => (calls.push(text), text) }),
   });
   picker.setFilter(() => false);
   plain(picker);
@@ -390,7 +391,7 @@ test("cell themes receive current selection and focus across columns, scrolling 
     columns: [columns[0], { id: "id", header: "ID", value: row => row.id }],
     maxVisible: 2,
     theme: { cell },
-    selectTheme: { ...theme, selectedText: text => `\x1b[32m${text}\x1b[39m` },
+    selectTheme: makePlainSelectTheme({ selectedText: text => `\x1b[32m${text}\x1b[39m` }),
   });
   const check = (expectedIds, selectedId, focused) => {
     contexts.length = 0;
@@ -514,82 +515,61 @@ test("renders without a visible selected row disarm confirmation until visible a
   }
 });
 
-test("wrap, page, synchronous confirm/cancel and navigation state use configured bindings", () => {
-  const previous = getKeybindings();
-  setKeybindings(
-    new KeybindingsManager(TUI_KEYBINDINGS, {
-      "tui.select.up": "u",
-      "tui.select.down": "d",
-      "tui.select.pageUp": "b",
-      "tui.select.pageDown": "f",
-      "tui.select.confirm": "y",
-      "tui.select.cancel": "x",
-    }),
-  );
-  try {
-    const changes = [],
-      chosen = [];
-    let cancelled = 0;
-    const picker = make({
-      onSelectionChange: row => changes.push(row),
-      onSelect: row => chosen.push(row),
-      onCancel: () => cancelled++,
-    });
-    assert.deepEqual(changes, []);
-    assert.equal(picker.getSelected(), rows[0]);
-    plain(picker);
-    assert.deepEqual(picker.getNavigationState(), {
-      canMoveUp: true,
-      canMoveDown: true,
-      canPageUp: false,
-      canPageDown: true,
-      canConfirm: true,
-      hasMoreRows: true,
-    });
-    picker.handleInput("\x1b[B"); // Rebound default must not move.
-    assert.equal(picker.getSelected(), rows[0]);
-    picker.handleInput("u");
-    assert.equal(picker.getSelected(), rows[6]);
-    assert.equal(picker.getNavigationState().canPageDown, false);
-    assert.match(plain(picker).join("\n"), /→.*ggggggg/);
-    picker.handleInput("d");
-    assert.equal(picker.getSelected(), rows[0]);
-    picker.handleInput("f");
-    assert.equal(picker.getSelected(), rows[3]);
-    picker.handleInput("f");
-    picker.handleInput("f");
-    assert.equal(picker.getSelected(), rows[6]);
-    picker.handleInput("b");
-    assert.equal(picker.getSelected(), rows[3]);
-    plain(picker);
-    picker.handleInput("y");
-    assert.deepEqual(chosen, [rows[3]], "confirm dispatches before returning");
-    picker.handleInput("x");
-    assert.equal(cancelled, 1);
-    picker.focused = false;
-    picker.handleInput("y");
-    picker.handleInput("d");
-    picker.handleInput("x");
-    assert.equal(chosen.length, 1);
-    assert.equal(cancelled, 1);
-    assert.equal(picker.getNavigationState().canConfirm, false);
-    assert.match(plain(picker).join("\n"), /•.*dddd/);
-    assert.deepEqual(changes, [rows[6], rows[0], rows[3], rows[6], rows[3]]);
-  } finally {
-    setKeybindings(previous);
-  }
+test("wrap, page, synchronous confirm/cancel and navigation state use configured bindings", t => {
+  installTestKeybindings(t, TUI_KEYBINDINGS, navigationBindings);
+  const changes = [],
+    chosen = [];
+  let cancelled = 0;
+  const picker = make({
+    onSelectionChange: row => changes.push(row),
+    onSelect: row => chosen.push(row),
+    onCancel: () => cancelled++,
+  });
+  assert.deepEqual(changes, []);
+  assert.equal(picker.getSelected(), rows[0]);
+  plain(picker);
+  assert.deepEqual(picker.getNavigationState(), {
+    canMoveUp: true,
+    canMoveDown: true,
+    canPageUp: false,
+    canPageDown: true,
+    canConfirm: true,
+    hasMoreRows: true,
+  });
+  picker.handleInput("\x1b[B"); // Rebound default must not move.
+  assert.equal(picker.getSelected(), rows[0]);
+  picker.handleInput("u");
+  assert.equal(picker.getSelected(), rows[6]);
+  assert.equal(picker.getNavigationState().canPageDown, false);
+  assert.match(plain(picker).join("\n"), /→.*ggggggg/);
+  picker.handleInput("d");
+  assert.equal(picker.getSelected(), rows[0]);
+  picker.handleInput("f");
+  assert.equal(picker.getSelected(), rows[3]);
+  picker.handleInput("f");
+  picker.handleInput("f");
+  assert.equal(picker.getSelected(), rows[6]);
+  picker.handleInput("b");
+  assert.equal(picker.getSelected(), rows[3]);
+  plain(picker);
+  picker.handleInput("y");
+  assert.deepEqual(chosen, [rows[3]], "confirm dispatches before returning");
+  picker.handleInput("x");
+  assert.equal(cancelled, 1);
+  picker.focused = false;
+  picker.handleInput("y");
+  picker.handleInput("d");
+  picker.handleInput("x");
+  assert.equal(chosen.length, 1);
+  assert.equal(cancelled, 1);
+  assert.equal(picker.getNavigationState().canConfirm, false);
+  assert.match(plain(picker).join("\n"), /•.*dddd/);
+  assert.deepEqual(changes, [rows[6], rows[0], rows[3], rows[6], rows[3]]);
 });
 
 test("injected bindings replace defaults without changing the global manager", () => {
   const global = getKeybindings();
-  const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
-    "tui.select.up": "u",
-    "tui.select.down": "d",
-    "tui.select.pageUp": "b",
-    "tui.select.pageDown": "f",
-    "tui.select.confirm": "y",
-    "tui.select.cancel": "x",
-  });
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, navigationBindings);
   const chosen = [];
   let cancelled = 0;
   const picker = make({

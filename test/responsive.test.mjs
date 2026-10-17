@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { makePlainSelectTheme } from "./helpers/select-fixtures.mjs";
 import { Table, SelectTable } from "../dist/index.js";
 
 const columns = [
@@ -211,19 +212,12 @@ test("non-shrinking natural sizing respects maxWidth, visible multiline content 
 });
 
 test("selector measurement uses the render gutter and keeps selection across resizing", () => {
-  const identity = text => text;
   const table = new SelectTable({
     columns,
     rows: [{ id: "row" }],
     getRowId: row => row.id,
     maxVisible: 1,
-    selectTheme: {
-      selectedPrefix: identity,
-      selectedText: identity,
-      description: identity,
-      scrollInfo: identity,
-      noMatch: identity,
-    },
+    selectTheme: makePlainSelectTheme(),
   });
   assert.deepEqual(hidden(table, 13), []);
   assert.deepEqual(hidden(table, 12), ["c"]);
