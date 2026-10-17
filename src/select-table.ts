@@ -7,6 +7,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { normalizeCellText, singleLineCell } from "./cell-text.js";
 import { Table } from "./table.js";
+import { tableFrame } from "./frame.js";
 import type { CellContext, TableColumn, TableOptions, TableTheme } from "./types.js";
 
 export interface SelectTableOptions<Row> extends Omit<
@@ -236,18 +237,22 @@ export class SelectTable<Row> implements Component {
     }
   }
 
-  private overhead(): number {
-    const border = (this.options.border ?? "none") !== "none";
-    const header = this.options.showHeader !== false;
-    const body =
-      this.visible.length > 0 || singleLine(this.options.emptyText ?? "No matching rows") !== "";
-    return (header ? 1 : 0) + (border ? 2 + (header && body ? 1 : 0) : 0);
+  private frame() {
+    return tableFrame({
+      // Headers and data are flattened to one line by this selector, unlike Table.
+      headerHeight: this.options.showHeader !== false ? 1 : 0,
+      bordered: (this.options.border ?? "none") !== "none",
+      hasData: this.visible.length > 0,
+      hasEmptyMessage:
+        this.visible.length === 0 &&
+        singleLine(this.options.emptyText ?? "No matching rows") !== "",
+    });
   }
 
   private rowCapacity(): number {
     const cap = this.options.maxVisible ?? Number.MAX_SAFE_INTEGER;
     if (this.options.maxHeight === undefined) return cap;
-    const available = this.options.maxHeight - this.overhead();
+    const available = this.options.maxHeight - this.frame().chromeHeight;
     const count = Math.min(cap, available);
     return Math.max(
       0,
@@ -338,24 +343,22 @@ export class SelectTable<Row> implements Component {
     if (width === 0 || count === 0) return [];
     let renderedSelection: Entry<Row> | undefined;
     const scrolls = this.options.showPosition !== false && this.visible.length > count;
-    const border = (this.options.border ?? "none") !== "none";
-    const header = this.options.showHeader !== false;
-    const firstRow = (border ? 1 : 0) + (header ? 1 + (border ? 1 : 0) : 0);
+    const frame = this.frame();
     this.table.setWindow({
       offset: this.offset,
       maxHeight: Math.min(
         Number.MAX_SAFE_INTEGER,
-        count + this.overhead(),
+        count + frame.chromeHeight,
         (this.options.maxHeight ?? Number.MAX_SAFE_INTEGER) - (scrolls ? 1 : 0),
       ),
     });
     const contentWidth = Math.max(0, width - 2);
     const window = this.table.getWindow(contentWidth);
     const lines = this.table.render(contentWidth).map((line, lineIndex) => {
-      const rowIndex = window.start + lineIndex - firstRow;
+      const rowIndex = window.start + lineIndex - frame.firstDataLine;
       const selected =
         window.status === "ready" &&
-        lineIndex >= firstRow &&
+        lineIndex >= frame.firstDataLine &&
         rowIndex < window.end &&
         rowIndex === this.index;
       if (selected) renderedSelection = this.visible[this.index];

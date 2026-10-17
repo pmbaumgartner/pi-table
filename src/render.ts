@@ -13,6 +13,7 @@ import {
   layoutCell,
   type CellText,
 } from "./cell-text.js";
+import { tableFrame } from "./frame.js";
 import type { TableMeasurement, TableOptions, TableWindowInfo } from "./types.js";
 
 /** Only presentation changes can reuse a prepared layout. */
@@ -136,7 +137,12 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     row.reduce((maximum, cell) => Math.max(maximum, cell.length), 1);
   const heights = wrappedRows.map(rowHeight);
   const headerHeight = wrappedHeader ? rowHeight(wrappedHeader) : 0;
-  const overhead = headerHeight + (glyphs ? 2 + (header && rows.length ? 1 : 0) : 0);
+  const frame = tableFrame({
+    headerHeight,
+    bordered: !!glyphs,
+    hasData: rows.length > 0,
+    hasEmptyMessage: message !== "",
+  });
   const separator = showRowSeparators ? 1 : 0;
 
   return (
@@ -144,7 +150,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   ): { lines: string[]; window: TableWindowInfo } & TableMeasurement => {
     let start = Math.min(presentation.window?.offset ?? 0, Math.max(0, rows.length - 1));
     const budget = presentation.window
-      ? Math.max(0, presentation.window.maxHeight - overhead)
+      ? Math.max(0, presentation.window.maxHeight - frame.chromeHeight)
       : Infinity;
     const target = presentation.window?.keepVisible;
     if (target !== undefined && target < rows.length) {
@@ -167,7 +173,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       end++;
     }
     const window: TableWindowInfo = { start, end, total: rows.length, status: "ready" };
-    if (presentation.window && overhead > presentation.window.maxHeight)
+    if (presentation.window && frame.chromeHeight > presentation.window.maxHeight)
       return { lines: [], window, hiddenColumns };
 
     const styleBorder = (text: string): string =>
@@ -242,7 +248,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       appendRow(wrappedHeader!, (segment, columnId) =>
         presentation.theme?.header?.(segment, columnId),
       );
-      if (rows.length > 0 && glyphs) rule("middle");
+      if (frame.headerSeparator && rows.length > 0) rule("middle");
     }
     for (let rowIndex = start; rowIndex < end; rowIndex++) {
       const cells = wrappedRows[rowIndex]!;
@@ -258,7 +264,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       );
     }
     if (message !== "") {
-      if (header && glyphs) rule("middle", false, true);
+      if (frame.headerSeparator) rule("middle", false, true);
       for (const line of messageLines) {
         const text = edge + ellipsize(line, interiorWidth - edge.length);
         const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
