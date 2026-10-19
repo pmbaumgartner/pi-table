@@ -75,7 +75,7 @@ export class SelectTable<Row> implements Component {
       throw new RangeError("SelectTable requires maxVisible or maxHeight.");
     }
     this.options = { ...options };
-    this.columns = this.flattenColumns(options.columns);
+    this.columns = options.columns.map(column => ({ ...column }));
     this.tableTheme = options.theme ?? {};
     this.selectTheme = options.selectTheme;
     this.table = new Table(this.tableOptions([]));
@@ -100,7 +100,7 @@ export class SelectTable<Row> implements Component {
   ): TableOptions<Row> {
     return {
       ...options,
-      columns: this.columns,
+      columns: this.flattenColumns(this.columns),
       rows,
       showRowSeparators: false,
       emptyText: singleLine(options.emptyText ?? "No matching rows"),
@@ -331,7 +331,14 @@ export class SelectTable<Row> implements Component {
     if (!Number.isSafeInteger(width) || width < 0) {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
     }
-    return this.table.measure(Math.max(0, width - 2));
+    const measurement = this.table.measure(Math.max(0, width - 2));
+    const hiddenIds = new Set(measurement.hiddenColumns.map(column => column.id));
+    // Layout uses flattened headers; disclosure uses the original column snapshot.
+    return {
+      hiddenColumns: this.columns
+        .filter(column => hiddenIds.has(column.id))
+        .map(({ id, header, label }) => ({ id, header, label: label ?? header })),
+    };
   }
 
   render(width: number): string[] {
@@ -401,8 +408,8 @@ export class SelectTable<Row> implements Component {
   }
 
   setColumns(columns: readonly TableColumn<Row>[]): void {
-    const next = this.flattenColumns(columns);
-    this.table.setColumns(next);
+    const next = columns.map(column => ({ ...column }));
+    this.table.setColumns(this.flattenColumns(next));
     this.columns = next;
   }
 

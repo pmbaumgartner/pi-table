@@ -211,6 +211,42 @@ test("non-shrinking natural sizing respects maxWidth, visible multiline content 
   assert.equal(make({}).getWindow(5).status, "too-narrow");
 });
 
+test("selector disclosure preserves source headers and labels across column updates and resizing", () => {
+  const primary = { id: "task", header: "Task", width: 4, priority: 1, value: () => "work" };
+  const detail = { id: "detail", header: "  Detail\nname  ", shrink: false, value: () => "x" };
+  const table = new SelectTable({
+    columns: [primary, detail],
+    rows: [{ id: "row" }],
+    getRowId: row => row.id,
+    maxVisible: 1,
+    selectTheme: makePlainSelectTheme(),
+  });
+
+  const check = (header, label, displayed) => {
+    const expected = [{ id: "detail", header, label }];
+    assert.deepEqual(table.measure(6).hiddenColumns, expected);
+    assert.deepEqual(table.render(6), ["  Task", "→ work"]);
+    const info = table.measure(6);
+    info.hiddenColumns[0].header = "corrupted";
+    info.hiddenColumns[0].label = "corrupted";
+    info.hiddenColumns.length = 0;
+    assert.deepEqual(table.measure(6).hiddenColumns, expected);
+    assert.deepEqual(table.measure(40).hiddenColumns, []);
+    assert.equal(table.render(40)[0], `  Task ${displayed}`);
+    assert.equal(table.render(40).length, 2);
+    assert.deepEqual(table.measure(6).hiddenColumns, expected);
+  };
+
+  check(detail.header, detail.header, "Detail name");
+  const replacement = { ...detail, header: "  Other\nname  ", label: "  Full\ndetail  " };
+  table.setColumns([primary, replacement]);
+  check(replacement.header, replacement.label, "Other name");
+  table.setColumns([primary, { ...replacement, label: "" }]);
+  check(replacement.header, "", "Other name");
+  table.setColumns([primary, { ...replacement, label: undefined }]);
+  check(replacement.header, replacement.header, "Other name");
+});
+
 test("selector measurement uses the render gutter and keeps selection across resizing", () => {
   const table = new SelectTable({
     columns,
