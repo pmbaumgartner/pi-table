@@ -133,7 +133,7 @@ export function createTaskPicker(
         " " +
           truncateToWidth(
             theme().style(
-              `Task picker · ${table.getPosition().index}/${table.getPosition().total} · task ${descending ? "descending" : "ascending"}`,
+              `Task picker · ${table.getPosition().position}/${table.getPosition().total} · task ${descending ? "descending" : "ascending"}`,
               { fg: "accent", bold: true },
             ),
             contentWidth,

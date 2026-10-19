@@ -134,7 +134,7 @@ test("component callbacks can be forwarded directly or called detached", () => {
 
   component.handleInput("d");
   assert.deepEqual(changed, [items[1]]);
-  assert.equal(picker.getPosition().index, 2);
+  assert.equal(picker.getPosition().position, 2);
   measure(10);
   handleInput("y");
   assert.equal(selected.length, 1, "navigation requires a new render before confirmation");
@@ -304,10 +304,10 @@ test("position lines default to visible and can be hidden without losing filtere
   });
   assert.deepEqual(plain(picker), plain(defaults).slice(0, -1));
   picker.select("f");
-  assert.deepEqual(picker.getPosition(), { index: 6, total: 7 });
+  assert.deepEqual(picker.getPosition(), { position: 6, total: 7 });
   assert.ok(plain(picker).some(line => line.startsWith("→ ffffff")));
   picker.setFilter(row => row.id !== "a");
-  assert.deepEqual(picker.getPosition(), { index: 5, total: 6 });
+  assert.deepEqual(picker.getPosition(), { position: 5, total: 6 });
   assert.equal(plain(picker).length, 4);
 });
 
@@ -315,7 +315,7 @@ test("hidden position lines use no height budget and paging uses the reclaimed r
   const picker = make({ showPosition: false, maxVisible: undefined, maxHeight: 4 });
   assert.deepEqual(plain(picker), plain(make()).slice(0, -1));
   picker.pageDown();
-  assert.deepEqual(picker.getPosition(), { index: 4, total: 7 });
+  assert.deepEqual(picker.getPosition(), { position: 4, total: 7 });
   assert.equal(plain(picker).length, 4);
   assert.equal(picker.getNavigationState().hasMoreRows, true);
   picker.setMaxHeight(2); // Header plus one row is usable without position chrome.
@@ -376,16 +376,16 @@ test("viewport resizing retains selected identity and adjusts paging and filtere
   const picker = make();
   picker.select("e");
   picker.setMaxVisible(1);
-  assert.deepEqual(picker.getPosition(), { index: 5, total: 7 });
+  assert.deepEqual(picker.getPosition(), { position: 5, total: 7 });
   assert.match(plain(picker).join("\n"), /→ eeeee/);
   picker.handleInput("\x1b[6~");
   assert.equal(picker.getSelected().id, "f");
   picker.setMaxVisible(5);
   assert.match(plain(picker).join("\n"), /→ ffffff/);
   picker.setFilter(row => row.id >= "e");
-  assert.deepEqual(picker.getPosition(), { index: 2, total: 3 });
+  assert.deepEqual(picker.getPosition(), { position: 2, total: 3 });
   picker.setFilter(() => false);
-  assert.deepEqual(picker.getPosition(), { index: 0, total: 0 });
+  assert.deepEqual(picker.getPosition(), { position: 0, total: 0 });
 });
 
 test("presentation updates merge, rerender and preserve filtered selection and scroll", () => {
@@ -423,11 +423,11 @@ test("presentation updates merge, rerender and preserve filtered selection and s
     assert.deepEqual(plain(picker, 40), plain(expected, 40));
     assert.deepEqual(seen, ["d", "e", "f"], "scroll offset is retained");
     assert.equal(picker.getSelected(), rows[4]);
-    assert.deepEqual(picker.getPosition(), { index: 4, total: 6 });
+    assert.deepEqual(picker.getPosition(), { position: 4, total: 6 });
     assert.equal(changes, beforeChanges);
   }
   picker.setRows(rows.slice());
-  assert.deepEqual(picker.getPosition(), { index: 4, total: 6 }, "filter survives row updates");
+  assert.deepEqual(picker.getPosition(), { position: 4, total: 6 }, "filter survives row updates");
 });
 
 test("empty text updates normalize lines, retain themes and restore defaults", () => {
@@ -483,7 +483,7 @@ test("invalid presentation updates throw construction RangeErrors without changi
     );
     assert.deepEqual(plain(picker), before);
     assert.equal(picker.getSelected(), rows[5]);
-    assert.deepEqual(picker.getPosition(), { index: 5, total: 6 });
+    assert.deepEqual(picker.getPosition(), { position: 5, total: 6 });
   }
   picker.updatePresentation({ expand: true });
   assert.match(plain(picker).join("\n"), /Name/, "rejected header setting was not committed");
@@ -892,7 +892,7 @@ test("cleared selection stays unconfirmed across updates until explicit navigati
     picker.setMaxVisible(1);
     assert.equal(picker.getSelected(), null);
     assert.deepEqual(changes, [null], "clearing emits once, updates do not reselect");
-    assert.deepEqual(picker.getPosition(), { index: 0, total: 1 });
+    assert.deepEqual(picker.getPosition(), { position: 0, total: 1 });
     assert.deepEqual(picker.getNavigationState(), {
       canMoveUp: true,
       canMoveDown: true,

@@ -283,7 +283,7 @@ updates and reordering.
 - `pageUp()` and `pageDown()` move by the current fitted row capacity, clamping at boundaries.
   Programmatic navigation works even when unfocused, keeps selection visible, and
   fires `onSelectionChange` only when selection changes; empty results are a no-op.
-- `getPosition()` returns the one-based filtered `{ index, total }` (index 0 when no row is selected).
+- `getPosition()` returns the one-based filtered `{ position, total }` (position 0 when no row is selected).
 - `setMaxVisible(count)` resizes the positive-integer row cap, preserving selection.
 - `setMaxHeight(lines)` resizes the entire component's line budget, preserving selection
   and recalculating row capacity and paging after resizing, row updates or filtering.

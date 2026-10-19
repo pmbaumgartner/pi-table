@@ -276,8 +276,8 @@ export class SelectTable<Row> implements Component {
   }
 
   /** One-based position within filtered rows, or zero when there is no selection. */
-  getPosition(): { index: number; total: number } {
-    return { index: this.index + 1, total: this.visible.length };
+  getPosition(): { position: number; total: number } {
+    return { position: this.index + 1, total: this.visible.length };
   }
 
   private matchesRenderedSelection(): boolean {
