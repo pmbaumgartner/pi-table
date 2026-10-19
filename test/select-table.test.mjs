@@ -40,6 +40,68 @@ const make = (options = {}) =>
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
 
+test("component callbacks can be forwarded directly or called detached", () => {
+  const items = [
+    { id: "a", name: "Alpha" },
+    { id: "b", name: "Beta" },
+  ];
+  const selected = [];
+  const changed = [];
+  let cancelled = 0;
+  const picker = make({
+    rows: items,
+    columns: [
+      { id: "name", header: "Name", width: 6, value: row => row.name },
+      { id: "id", header: "ID", label: "Identifier", width: 6, value: row => row.id },
+    ],
+    keybindings: new KeybindingsManager(TUI_KEYBINDINGS, navigationBindings),
+    onSelect: row => selected.push(row),
+    onSelectionChange: row => changed.push(row),
+    onCancel: () => cancelled++,
+  });
+  const component = {
+    render: picker.render,
+    measure: picker.measure,
+    handleInput: picker.handleInput,
+    invalidate: picker.invalidate,
+  };
+  const { render, measure, handleInput, invalidate } = component;
+  assert.deepEqual(component.measure(10), {
+    hiddenColumns: [{ id: "id", header: "ID", label: "Identifier" }],
+  });
+  assert.deepEqual(measure(10), picker.measure(10));
+  component.handleInput("y");
+  assert.deepEqual(selected, [], "measurement does not arm confirmation");
+  assert.deepEqual(component.render(10), picker.render(10));
+  handleInput("y");
+  assert.deepEqual(selected, [items[0]]);
+
+  component.handleInput("d");
+  assert.deepEqual(changed, [items[1]]);
+  assert.equal(picker.getPosition().index, 2);
+  handleInput("y");
+  assert.equal(selected.length, 1, "navigation requires a new render before confirmation");
+  assert.match(render(10).join("\n"), /→ Beta/);
+  component.handleInput("y");
+  assert.deepEqual(selected, items);
+
+  picker.focused = false;
+  component.handleInput("u");
+  handleInput("x");
+  assert.equal(picker.getSelected(), items[1]);
+  assert.equal(cancelled, 0);
+  picker.focused = true;
+  handleInput("x");
+  assert.equal(cancelled, 1);
+
+  items[1].name = "New";
+  component.invalidate();
+  assert.match(component.render(10).join("\n"), /→ New/);
+  items[1].name = "Again";
+  invalidate();
+  assert.match(render(10).join("\n"), /→ Again/);
+});
+
 test("total line budgets include borders, headers, empty messages and conditional scroll info", () => {
   for (const border of ["none", "square", "rounded", "ascii"]) {
     for (const showHeader of [false, true]) {

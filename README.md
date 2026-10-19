@@ -125,6 +125,13 @@ export default function (pi: ExtensionAPI) {
 }
 ```
 
+`Table` and `SelectTable` support extracting or directly forwarding `render`,
+`measure` and `invalidate`; `SelectTable.handleInput` is also bound to its instance.
+For example, `{ render: picker.render, invalidate: picker.invalidate }` needs no
+arrow wrappers. Call setters and other state-management methods on the instance.
+Keep wrappers when adding host behavior, as above: forwarding callbacks does not
+schedule redraws or refresh themes automatically.
+
 `SelectTable` keeps selection visible, wraps up/down navigation and clamps page
 moves. It renders single-line, ellipsized rows. `maxHeight` budgets the entire
 selector: headers, borders, data rows (or the empty message), and the position

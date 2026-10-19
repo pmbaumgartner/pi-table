@@ -301,7 +301,7 @@ export class SelectTable<Row> implements Component {
     };
   }
 
-  handleInput(data: string): void {
+  handleInput = (data: string): void => {
     if (!this.focused) return;
     const kb = this.options.keybindings ?? getKeybindings();
     if (this.rowCapacity() === 0) {
@@ -322,10 +322,10 @@ export class SelectTable<Row> implements Component {
     } else if (kb.matches(data, "tui.select.cancel")) {
       this.onCancel?.();
     }
-  }
+  };
 
   /** Uses the same two-cell selection gutter as render. */
-  measure(width: number) {
+  measure = (width: number) => {
     if (!Number.isSafeInteger(width) || width < 0) {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
     }
@@ -337,9 +337,9 @@ export class SelectTable<Row> implements Component {
         .filter(column => hiddenIds.has(column.id))
         .map(({ id, header, label }) => ({ id, header, label: label ?? header })),
     };
-  }
+  };
 
-  render(width: number): string[] {
+  render = (width: number): string[] => {
     if (!Number.isSafeInteger(width) || width < 0) {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
     }
@@ -385,7 +385,7 @@ export class SelectTable<Row> implements Component {
     }
     this.renderedSelection = renderedSelection;
     return lines;
-  }
+  };
 
   /** Merge presentation settings; undefined restores defaults. Retain state, adjusting scroll only to fit. */
   updatePresentation(options: {
@@ -417,7 +417,7 @@ export class SelectTable<Row> implements Component {
     this.table.setTheme(this.tableOptions([]).theme!);
   }
 
-  invalidate(): void {
+  invalidate = (): void => {
     this.table.invalidate();
-  }
+  };
 }
