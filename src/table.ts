@@ -13,8 +13,9 @@ import type {
 /** Content-sized table. The extension owns input and redraw scheduling. */
 export class Table<Row> implements Component {
   private options: TableOptions<Row>;
-  private prepared: { width: number; render: ReturnType<typeof prepareTable<Row>> } | undefined;
-  private cache: ({ lines: string[]; window: TableWindowInfo } & TableMeasurement) | undefined;
+  private prepared: { width: number; layout: ReturnType<typeof prepareTable<Row>> } | undefined;
+  private metadata: ReturnType<ReturnType<typeof prepareTable<Row>>> | undefined;
+  private lines: string[] | undefined;
 
   constructor(options: TableOptions<Row>) {
     validateOptions(options);
@@ -30,22 +31,23 @@ export class Table<Row> implements Component {
 
   private layout(width: number) {
     if (this.prepared?.width !== width) {
-      const render = prepareTable(this.options, width);
-      this.prepared = { width, render };
-      this.cache = undefined;
+      const layout = prepareTable(this.options, width);
+      this.prepared = { width, layout };
+      this.metadata = undefined;
+      this.lines = undefined;
     }
-    return (this.cache ??= this.prepared.render({
-      theme: this.options.theme,
-      window: this.options.window,
-    }));
+    return (this.metadata ??= this.prepared.layout(this.options.window));
   }
 
-  render = (width: number): string[] => this.layout(width).lines.slice();
+  render = (width: number): string[] => {
+    const metadata = this.layout(width);
+    return (this.lines ??= metadata.render(this.options.theme)).slice();
+  };
 
-  /** Honest half-open bounds of the complete rows rendered at this width. */
+  /** Styling-free query for honest half-open bounds of complete rows at this width. */
   getWindow = (width: number): TableWindowInfo => ({ ...this.layout(width).window });
 
-  /** Responsive metadata shares render's width-specific layout cache. */
+  /** Styling-free metadata query; may evaluate accessors and prepare the full dataset. */
   measure = (width: number): TableMeasurement => ({
     hiddenColumns: this.layout(width).hiddenColumns.map(column => ({ ...column })),
   });
@@ -55,12 +57,14 @@ export class Table<Row> implements Component {
     const next = { ...options, ...(window === undefined ? {} : { window: { ...window } }) };
     validateOptions(next);
     this.options = next;
-    this.cache = undefined;
+    this.metadata = undefined;
+    this.lines = undefined;
   }
 
   invalidate = (): void => {
     this.prepared = undefined;
-    this.cache = undefined;
+    this.metadata = undefined;
+    this.lines = undefined;
   };
 
   /** Fully replaces configuration; omitted optional settings return to defaults. */
@@ -83,6 +87,6 @@ export class Table<Row> implements Component {
 
   setTheme(theme: TableTheme<Row>): void {
     this.options = { ...this.options, theme };
-    this.cache = undefined;
+    this.lines = undefined;
   }
 }

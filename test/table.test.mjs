@@ -354,6 +354,95 @@ test("keepVisible scrolls minimally in both directions and never clips oversized
   }
 });
 
+test("metadata queries never style and share whole-row responsive geometry with render", () => {
+  const calls = new Set();
+  const theme = Object.fromEntries(
+    ["header", "border", "cell", "span", "emptyText"].map(hook => [
+      hook,
+      text => {
+        calls.add(hook);
+        return `\x1b[32m${text}\x1b[39m`;
+      },
+    ]),
+  );
+  const columns = [
+    { id: "plain", header: "Plain", width: 5, value: row => row.text },
+    { id: "rich", header: "Rich", width: 5, value: row => [{ text: row.text, style: "accent" }] },
+    { id: "extra", header: "Extra\nheader", label: "Details", width: 8, value: row => row.text },
+  ];
+  let options = {
+    columns,
+    rows: [{ text: "a\nb" }, { text: "c" }, { text: "d\ne" }],
+    theme,
+    border: "ascii",
+    padding: 0,
+    window: { offset: 0, maxHeight: 8, keepVisible: 2 },
+  };
+  const table = new Table(options);
+  const check = width => {
+    calls.clear();
+    const measurement = table.measure(width);
+    const bounds = table.getWindow(width);
+    assert.deepEqual(table.measure(width), measurement);
+    assert.deepEqual(table.getWindow(width), bounds);
+    assert.equal(calls.size, 0);
+    measurement.hiddenColumns.forEach(column => {
+      column.header = "mutated";
+    });
+    bounds.end = -1;
+    const direct = new Table(options);
+    assert.deepEqual(table.render(width), direct.render(width));
+    assert.deepEqual(table.measure(width), direct.measure(width));
+    assert.deepEqual(table.getWindow(width), direct.getWindow(width));
+    assert.ok(calls.has("header"));
+    assert.ok(calls.has("border"));
+    calls.clear();
+    table.measure(width);
+    table.getWindow(width);
+    assert.equal(calls.size, 0);
+  };
+  check(30);
+  check(14);
+  assert.deepEqual(table.measure(14).hiddenColumns, [
+    { id: "extra", header: "Extra\nheader", label: "Details" },
+  ]);
+  options = { ...options, window: { offset: 1, maxHeight: 7 } };
+  table.setWindow(options.window);
+  check(14);
+  options = { ...options, theme: { ...theme } };
+  table.setTheme(options.theme);
+  check(14);
+  table.invalidate();
+  check(14);
+  options.rows[1].text = "updated";
+  table.invalidate();
+  check(14);
+  options = { ...options, columns: columns.slice(0, 2) };
+  table.setColumns(options.columns);
+  check(14);
+  // Both scalar and rich styling remain render-only.
+  table.invalidate();
+  calls.clear();
+  table.measure(14);
+  assert.equal(calls.size, 0);
+  table.render(14);
+  assert.ok(calls.has("cell"));
+  assert.ok(calls.has("span"));
+  options = { ...options, rows: [] };
+  table.setRows([]);
+  check(14);
+  table.invalidate();
+  calls.clear();
+  table.getWindow(14);
+  table.measure(14);
+  assert.equal(calls.size, 0);
+  table.render(14);
+  assert.ok(calls.has("emptyText"));
+  options = { ...options, emptyText: "Nothing", padding: 1 };
+  table.replaceOptions(options);
+  check(20);
+});
+
 test("offscreen rows determine stable widths and window/theme changes reuse accessors", () => {
   let calls = 0;
   const contexts = [];
@@ -380,10 +469,18 @@ test("offscreen rows determine stable widths and window/theme changes reuse acce
       },
     },
   });
+  table.measure(12);
+  assert.deepEqual(table.getWindow(12), { start: 0, end: 1, total: 3, status: "ready" });
+  assert.equal(calls, 3);
+  assert.deepEqual(contexts, []);
   assert.deepEqual(table.render(12), ["a      "]);
   assert.equal(calls, 3);
   contexts.length = 0;
   table.setWindow({ offset: 1, maxHeight: 1 });
+  table.measure(12);
+  assert.equal(table.getWindow(12).start, 1);
+  assert.equal(calls, 3);
+  assert.deepEqual(contexts, []);
   assert.deepEqual(table.render(12), ["bb     "]);
   assert.deepEqual(contexts, [{ row: rows[1], rowIndex: 1, columnId: "x" }]);
   table.setWindow({ offset: 2, maxHeight: 1 });
@@ -396,6 +493,10 @@ test("offscreen rows determine stable widths and window/theme changes reuse acce
       return `\x1b[32m${text}\x1b[39m`;
     },
   });
+  table.measure(12);
+  assert.equal(table.getWindow(12).start, 2);
+  assert.equal(calls, 3);
+  assert.deepEqual(contexts, []);
   assert.deepEqual(table.render(12), ["\x1b[32mlongest\x1b[39m"]);
   assert.deepEqual(contexts, [{ row: rows[2], rowIndex: 2, columnId: "x" }]);
   assert.equal(calls, 3);

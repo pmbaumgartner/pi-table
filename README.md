@@ -176,6 +176,14 @@ surplus growth but still allows natural sizing.
 Columns restore when space returns. The first highest-priority column is always
 retained; if it cannot fit, a minimum-width notice replaces the table.
 `measure(width).hiddenColumns` returns `{ id, header, label }[]` for screen-owned disclosure.
+`Table.measure(width)`, `Table.getWindow(width)` and `SelectTable.measure(width)`
+never invoke table or selector styling callbacks, including cold queries and queries
+after updates. They may validate options, evaluate pure synchronous value accessors,
+and normalize, size and wrap the full dataset. Queries share prepared geometry with
+render but never populate styled output; this is not a constant-time or speedup promise.
+Window updates reuse preparation; theme updates refresh only styled output. Width,
+data, columns, configuration changes and `invalidate()` refresh geometry. Returned
+metadata is defensive; external mutations still require invalidation.
 Use `label` for notices and accessible descriptions (for example, `header: "P",
 label: "Priority"`). Omitted labels fall back to the original `header`; `header`
 remains unchanged.

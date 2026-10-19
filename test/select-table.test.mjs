@@ -40,6 +40,62 @@ const make = (options = {}) =>
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
 
+test("selector metadata never invokes table or selection styling after updates", () => {
+  const calls = new Set();
+  const record = names =>
+    Object.fromEntries(
+      names.map(name => [
+        name,
+        text => {
+          calls.add(name);
+          return text;
+        },
+      ]),
+    );
+  const tableTheme = record(["header", "border", "cell", "span", "emptyText"]);
+  const selectTheme = record(["selectedPrefix", "selectedText", "scrollInfo", "noMatch"]);
+  const picker = make({
+    theme: tableTheme,
+    selectTheme,
+    border: "ascii",
+    columns: [
+      ...columns,
+      { id: "rich", header: "Rich", value: row => [{ text: row.name, style: "accent" }] },
+    ],
+  });
+  const check = () => {
+    calls.clear();
+    picker.measure(40);
+    picker.measure(40);
+    assert.equal(calls.size, 0);
+    picker.render(40);
+    assert.ok(calls.has("header"));
+    assert.ok(calls.has("border"));
+  };
+  check();
+  assert.ok(calls.has("cell"));
+  assert.ok(calls.has("span"));
+  assert.ok(calls.has("selectedPrefix"));
+  assert.ok(calls.has("selectedText"));
+  assert.ok(calls.has("scrollInfo"));
+  picker.select("b");
+  check();
+  picker.setTheme(tableTheme, selectTheme);
+  check();
+  picker.invalidate();
+  check();
+  picker.setColumns(columns);
+  check();
+  picker.updatePresentation({ padding: 0 });
+  check();
+  picker.setRows([]);
+  check();
+  assert.ok(calls.has("emptyText"));
+  assert.ok(calls.has("noMatch"));
+  picker.invalidate();
+  check();
+});
+
 test("component callbacks can be forwarded directly or called detached", () => {
   const items = [
     { id: "a", name: "Alpha" },
@@ -79,6 +135,7 @@ test("component callbacks can be forwarded directly or called detached", () => {
   component.handleInput("d");
   assert.deepEqual(changed, [items[1]]);
   assert.equal(picker.getPosition().index, 2);
+  measure(10);
   handleInput("y");
   assert.equal(selected.length, 1, "navigation requires a new render before confirmation");
   assert.match(render(10).join("\n"), /→ Beta/);

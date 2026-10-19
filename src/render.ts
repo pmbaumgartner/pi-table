@@ -16,12 +16,6 @@ import {
 import { tableFrame } from "./frame.js";
 import type { TableMeasurement, TableOptions, TableWindowInfo } from "./types.js";
 
-/** Only presentation changes can reuse a prepared layout. */
-type TablePresentation<Row> = {
-  theme: TableOptions<Row>["theme"];
-  window: TableOptions<Row>["window"];
-};
-
 function ellipsize(text: string, width: number): string {
   // Pi truncation adds SGR resets even to plain input; measurement stays literal.
   return normalizeCellText(truncateToWidth(text, width));
@@ -33,8 +27,8 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   let hiddenColumns: TableMeasurement["hiddenColumns"] = [];
   const unavailable =
     (status: TableWindowInfo["status"], lines: string[]) =>
-    (presentation: TablePresentation<Row>) => ({
-      lines: presentation.window && lines.length > presentation.window.maxHeight ? [] : lines,
+    (requestedWindow: TableOptions<Row>["window"]) => ({
+      render: () => (requestedWindow && lines.length > requestedWindow.maxHeight ? [] : lines),
       window: { start: 0, end: 0, total: sourceRows.length, status },
       hiddenColumns,
     });
@@ -145,14 +139,12 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   });
   const separator = showRowSeparators ? 1 : 0;
 
-  return (
-    presentation: TablePresentation<Row>,
-  ): { lines: string[]; window: TableWindowInfo } & TableMeasurement => {
-    let start = Math.min(presentation.window?.offset ?? 0, Math.max(0, rows.length - 1));
-    const budget = presentation.window
-      ? Math.max(0, presentation.window.maxHeight - frame.chromeHeight)
+  return (requestedWindow: TableOptions<Row>["window"]) => {
+    let start = Math.min(requestedWindow?.offset ?? 0, Math.max(0, rows.length - 1));
+    const budget = requestedWindow
+      ? Math.max(0, requestedWindow.maxHeight - frame.chromeHeight)
       : Infinity;
-    const target = presentation.window?.keepVisible;
+    const target = requestedWindow?.keepVisible;
     if (target !== undefined && target < rows.length) {
       if (target < start) start = target;
       else {
@@ -173,118 +165,114 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       end++;
     }
     const window: TableWindowInfo = { start, end, total: rows.length, status: "ready" };
-    if (presentation.window && frame.chromeHeight > presentation.window.maxHeight)
-      return { lines: [], window, hiddenColumns };
+    const render = (theme: TableOptions<Row>["theme"]): string[] => {
+      if (requestedWindow && frame.chromeHeight > requestedWindow.maxHeight) return [];
 
-    const styleBorder = (text: string): string =>
-      text && presentation.theme?.border ? presentation.theme.border(text) : text;
-    const vertical = styleBorder(glyphs?.vertical ?? "");
-    const gap = " ".repeat(glyphs || widths.length > 1 ? padding : 0);
-    const edge = glyphs ? gap : "";
-    const output: string[] = [];
-    const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
-      if (!glyphs) {
-        output.push(styleBorder("─".repeat(interiorWidth)));
-        return;
-      }
-      const [left, join, right] = glyphs[kind];
-      const segments = spanning ? [interiorWidth] : widths.map(w => w + 2 * padding);
-      output.push(
-        styleBorder(
-          left +
-            segments.map(w => glyphs.horizontal.repeat(w)).join(toSpan ? glyphs.up : join) +
-            right,
-        ),
-      );
-    };
-    if (glyphs) rule("top", !header && rows.length === 0);
-    const appendRow = (
-      row: readonly CellText[][],
-      styleCell: (segment: string, columnId: string) => string | undefined,
-      styleSpan?: (text: string, token: string | undefined, columnId: string) => string,
-    ): void => {
-      const cells = row;
-      const height = rowHeight(cells);
-      for (let lineIndex = 0; lineIndex < height; lineIndex++) {
+      const styleBorder = (text: string): string =>
+        text && theme?.border ? theme.border(text) : text;
+      const vertical = styleBorder(glyphs?.vertical ?? "");
+      const gap = " ".repeat(glyphs || widths.length > 1 ? padding : 0);
+      const edge = glyphs ? gap : "";
+      const output: string[] = [];
+      const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
+        if (!glyphs) {
+          output.push(styleBorder("─".repeat(interiorWidth)));
+          return;
+        }
+        const [left, join, right] = glyphs[kind];
+        const segments = spanning ? [interiorWidth] : widths.map(w => w + 2 * padding);
         output.push(
-          vertical +
-            cells
-              .map((cell, columnIndex) => {
-                const contentWidth = widths[columnIndex]!;
-                const source = cell[lineIndex];
-                const text = sliceByColumn(source?.text ?? "", 0, contentWidth, true);
-                const extra = contentWidth - visibleWidth(text);
-                const align = columns[columnIndex]!.align;
-                const left =
-                  align === "right" ? extra : align === "center" ? Math.floor(extra / 2) : 0;
-                const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
-                const segment = edge + aligned + edge;
-                const columnId = columns[columnIndex]!.id;
-                if (cell[0]?.rich && styleSpan) {
-                  const tokens = [
-                    ...Array<string | undefined>(edge.length + left).fill(undefined),
-                    ...(source?.tokens.slice(0, text.length) ?? []),
-                    ...Array<string | undefined>(extra - left + edge.length).fill(undefined),
-                  ];
-                  let styled = "";
-                  for (let start = 0; start < segment.length;) {
-                    let end = start + 1;
-                    while (end < segment.length && tokens[end] === tokens[start]) end++;
-                    styled += styleSpan(segment.slice(start, end), tokens[start], columnId);
-                    start = end;
+          styleBorder(
+            left +
+              segments.map(w => glyphs.horizontal.repeat(w)).join(toSpan ? glyphs.up : join) +
+              right,
+          ),
+        );
+      };
+      if (glyphs) rule("top", !header && rows.length === 0);
+      const appendRow = (
+        row: readonly CellText[][],
+        styleCell: (segment: string, columnId: string) => string | undefined,
+        styleSpan?: (text: string, token: string | undefined, columnId: string) => string,
+      ): void => {
+        const cells = row;
+        const height = rowHeight(cells);
+        for (let lineIndex = 0; lineIndex < height; lineIndex++) {
+          output.push(
+            vertical +
+              cells
+                .map((cell, columnIndex) => {
+                  const contentWidth = widths[columnIndex]!;
+                  const source = cell[lineIndex];
+                  const text = sliceByColumn(source?.text ?? "", 0, contentWidth, true);
+                  const extra = contentWidth - visibleWidth(text);
+                  const align = columns[columnIndex]!.align;
+                  const left =
+                    align === "right" ? extra : align === "center" ? Math.floor(extra / 2) : 0;
+                  const aligned = " ".repeat(left) + text + " ".repeat(extra - left);
+                  const segment = edge + aligned + edge;
+                  const columnId = columns[columnIndex]!.id;
+                  if (cell[0]?.rich && styleSpan) {
+                    const tokens = [
+                      ...Array<string | undefined>(edge.length + left).fill(undefined),
+                      ...(source?.tokens.slice(0, text.length) ?? []),
+                      ...Array<string | undefined>(extra - left + edge.length).fill(undefined),
+                    ];
+                    let styled = "";
+                    for (let start = 0; start < segment.length;) {
+                      let end = start + 1;
+                      while (end < segment.length && tokens[end] === tokens[start]) end++;
+                      styled += styleSpan(segment.slice(start, end), tokens[start], columnId);
+                      start = end;
+                    }
+                    return styled;
                   }
-                  return styled;
-                }
-                const styled = styleCell(segment, columnId);
-                return styled ?? segment;
-              })
-              .join(glyphs ? vertical : gap) +
-            vertical,
+                  const styled = styleCell(segment, columnId);
+                  return styled ?? segment;
+                })
+                .join(glyphs ? vertical : gap) +
+              vertical,
+          );
+        }
+      };
+
+      if (header) {
+        appendRow(wrappedHeader!, (segment, columnId) => theme?.header?.(segment, columnId));
+        if (frame.headerSeparator && rows.length > 0) rule("middle");
+      }
+      for (let rowIndex = start; rowIndex < end; rowIndex++) {
+        const cells = wrappedRows[rowIndex]!;
+        if (rowIndex > start && showRowSeparators) rule("middle");
+        const row = sourceRows[rowIndex]!;
+        const context = (columnId: string) => ({ row, rowIndex, columnId });
+        appendRow(
+          cells,
+          (segment, columnId) => theme?.cell?.(segment, context(columnId)),
+          theme?.span
+            ? (text, token, columnId) => theme.span!(text, token, context(columnId))
+            : undefined,
         );
       }
-    };
-
-    if (header) {
-      appendRow(wrappedHeader!, (segment, columnId) =>
-        presentation.theme?.header?.(segment, columnId),
-      );
-      if (frame.headerSeparator && rows.length > 0) rule("middle");
-    }
-    for (let rowIndex = start; rowIndex < end; rowIndex++) {
-      const cells = wrappedRows[rowIndex]!;
-      if (rowIndex > start && showRowSeparators) rule("middle");
-      const row = sourceRows[rowIndex]!;
-      const context = (columnId: string) => ({ row, rowIndex, columnId });
-      appendRow(
-        cells,
-        (segment, columnId) => presentation.theme?.cell?.(segment, context(columnId)),
-        presentation.theme?.span
-          ? (text, token, columnId) => presentation.theme!.span!(text, token, context(columnId))
-          : undefined,
-      );
-    }
-    if (message !== "") {
-      if (frame.headerSeparator) rule("middle", false, true);
-      for (const line of messageLines) {
-        const text = edge + ellipsize(line, interiorWidth - edge.length);
-        const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
-        const styled = presentation.theme?.emptyText?.(segment);
-        output.push(vertical + (styled ?? segment) + vertical);
+      if (message !== "") {
+        if (frame.headerSeparator) rule("middle", false, true);
+        for (const line of messageLines) {
+          const text = edge + ellipsize(line, interiorWidth - edge.length);
+          const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
+          const styled = theme?.emptyText?.(segment);
+          output.push(vertical + (styled ?? segment) + vertical);
+        }
       }
-    }
-    if (glyphs) rule("bottom", message !== "" || (!header && rows.length === 0));
-    // Grapheme boundaries can change when cells meet padding or neighboring cells.
-    // Measuring fragments alone is therefore not enough to guarantee the component width bound.
-    const lines = output.map(line => {
-      if (visibleWidth(line) <= width) return line;
-      // Clipping can discard styling callbacks' closing codes. Keep this exceptional
-      // line literal rather than leaking attributes or resetting a parent background.
-      return sliceByColumn(normalizeCellText(line), 0, width, true);
-    });
-    return {
-      lines: presentation.window && lines.length > presentation.window.maxHeight ? [] : lines,
-      window,
-      hiddenColumns,
+      if (glyphs) rule("bottom", message !== "" || (!header && rows.length === 0));
+      // Grapheme boundaries can change when cells meet padding or neighboring cells.
+      // Measuring fragments alone is therefore not enough to guarantee the component width bound.
+      const lines = output.map(line => {
+        if (visibleWidth(line) <= width) return line;
+        // Clipping can discard styling callbacks' closing codes. Keep this exceptional
+        // line literal rather than leaking attributes or resetting a parent background.
+        return sliceByColumn(normalizeCellText(line), 0, width, true);
+      });
+      return requestedWindow && lines.length > requestedWindow.maxHeight ? [] : lines;
     };
+    return { render, window, hiddenColumns };
   };
 }

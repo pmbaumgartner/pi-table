@@ -324,7 +324,7 @@ export class SelectTable<Row> implements Component {
     }
   };
 
-  /** Uses the same two-cell selection gutter as render. */
+  /** Styling-free full-dataset metadata query using render's gutter; never arms confirmation. */
   measure = (width: number) => {
     if (!Number.isSafeInteger(width) || width < 0) {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
