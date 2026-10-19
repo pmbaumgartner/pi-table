@@ -201,7 +201,7 @@ bounds and status `"ready"`, `"too-narrow"` or `"hidden"`. Windowed rendering
 sizes columns from the full dataset; retain `start` as the next scroll offset.
 
 Update with `setRows(rows)`, `setColumns(columns)`, `setTheme(theme)` or
-`setWindow(window | undefined)`. `setOptions(options)` replaces the full
+`setWindow(window | undefined)`. `replaceOptions(options)` replaces the full
 configuration, resetting omitted options to defaults. Use `invalidate()` after
 external mutations or theme changes; invalidation alone does not request a redraw.
 
@@ -256,7 +256,7 @@ updates and reordering.
 
 - `setRows(rows)` preserves selection by ID across replacement or reordering.
 - `setFilter(predicate | undefined)` filters the full row set or clears filtering.
-- `setOptions({ emptyText?, padding?, border?, showHeader?, expand? })` merges presentation
+- `updatePresentation({ emptyText?, padding?, border?, showHeader?, expand? })` merges presentation
   settings without replacing rows, filtering or selection. Omitted settings are retained;
   explicit `undefined` restores their defaults (`emptyText` defaults to `"No matching rows"`).
   Scroll offset is retained unless the new height capacity requires adjustment to keep

@@ -250,14 +250,14 @@ test("invalid configuration rejects eagerly and failed setColumns is atomic", ()
     const columns = [auto("valid-column"), auto("offending-column", config)];
     assert.throws(() => new Table({ columns, rows: [], emptyText: "" }), diagnostic(config));
     assert.throws(() => table.setColumns(columns), diagnostic(config));
-    assert.throws(() => table.setOptions({ columns, rows: [] }), diagnostic(config));
+    assert.throws(() => table.replaceOptions({ columns, rows: [] }), diagnostic(config));
     assert.deepEqual(table.render(10), ["a"]);
   }
   const duplicates = [auto("valid-column"), auto("offending-column"), auto("offending-column")];
   assert.throws(() => new Table({ columns: duplicates, rows: [] }), diagnostic({ id: true }));
   assert.throws(() => table.setColumns(duplicates), diagnostic({ id: true }));
   assert.throws(
-    () => table.setOptions({ columns: duplicates, rows: [] }),
+    () => table.replaceOptions({ columns: duplicates, rows: [] }),
     diagnostic({ id: true }),
   );
   assert.deepEqual(table.render(11), ["a"]);

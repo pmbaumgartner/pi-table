@@ -91,7 +91,7 @@ test("fill keeps the height budget across filtering, empty rows, chrome and resi
           () => picker.setFilter(() => false),
           () => picker.setFilter(undefined),
           () => picker.setRows([]),
-          () => picker.setOptions({ emptyText: "" }),
+          () => picker.updatePresentation({ emptyText: "" }),
           () => picker.setRows(rows),
         ]) {
           update();
@@ -296,7 +296,7 @@ test("presentation updates merge, rerender and preserve filtered selection and s
     { border: undefined, padding: undefined, showHeader: undefined, expand: undefined },
   ]) {
     picker.render(40); // Warm the old layout cache.
-    picker.setOptions(update);
+    picker.updatePresentation(update);
     settings = { ...settings, ...update };
     const expected = make(settings);
     prepare(expected);
@@ -318,12 +318,12 @@ test("empty text updates normalize lines, retain themes and restore defaults", (
   });
   picker.setFilter(() => false);
   plain(picker);
-  picker.setOptions({ emptyText: "No\nmatches" });
+  picker.updatePresentation({ emptyText: "No\nmatches" });
   assert.match(plain(picker).join("\n"), /No matches/);
   assert.equal(calls.at(-1), "No matches");
-  picker.setOptions({ emptyText: "" });
+  picker.updatePresentation({ emptyText: "" });
   assert.deepEqual(plain(picker), ["  Name"]);
-  picker.setOptions({ emptyText: undefined });
+  picker.updatePresentation({ emptyText: undefined });
   assert.match(plain(picker).join("\n"), /No matching rows/);
   picker.setFilter(undefined);
   assert.equal(picker.getPosition().total, rows.length);
@@ -332,12 +332,12 @@ test("empty text updates normalize lines, retain themes and restore defaults", (
 test("presentation chrome updates recalculate height budgets and keep selection visible", () => {
   const picker = make({ maxVisible: undefined, maxHeight: 7 });
   picker.select("f");
-  picker.setOptions({ border: "square" }); // Two rows fit after chrome and scroll info.
+  picker.updatePresentation({ border: "square" }); // Two rows fit after chrome and scroll info.
   assert.equal(plain(picker).length, 7);
   assert.match(plain(picker).join("\n"), /→.*ffffff/);
   picker.pageUp();
   assert.equal(picker.getSelected(), rows[3]);
-  picker.setOptions({ showHeader: false }); // Four rows now fit.
+  picker.updatePresentation({ showHeader: false }); // Four rows now fit.
   picker.pageDown();
   assert.equal(picker.getSelected(), rows[6]);
   assert.ok(plain(picker).length <= 7);
@@ -359,14 +359,14 @@ test("invalid presentation updates throw construction RangeErrors without changi
       },
     );
     assert.throws(
-      () => picker.setOptions({ padding, border: "square", showHeader: false }),
+      () => picker.updatePresentation({ padding, border: "square", showHeader: false }),
       error => error instanceof RangeError && error.message === constructionError.message,
     );
     assert.deepEqual(plain(picker), before);
     assert.equal(picker.getSelected(), rows[5]);
     assert.deepEqual(picker.getPosition(), { index: 5, total: 6 });
   }
-  picker.setOptions({ expand: true });
+  picker.updatePresentation({ expand: true });
   assert.match(plain(picker).join("\n"), /Name/, "rejected header setting was not committed");
   assert.ok(plain(picker).every(line => !line.includes("|")));
 });

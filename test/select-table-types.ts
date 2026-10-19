@@ -2,9 +2,9 @@ import type { SelectTable } from "@local/pi-table";
 
 // Consumer declaration contract with exactOptionalPropertyTypes enabled.
 declare const picker: SelectTable<string>;
-picker.setOptions({ emptyText: undefined });
-picker.setOptions({ padding: undefined });
-picker.setOptions({ border: undefined });
-picker.setOptions({ showHeader: undefined });
-picker.setOptions({ expand: undefined });
-picker.setOptions({});
+picker.updatePresentation({ emptyText: undefined });
+picker.updatePresentation({ padding: undefined });
+picker.updatePresentation({ border: undefined });
+picker.updatePresentation({ showHeader: undefined });
+picker.updatePresentation({ expand: undefined });
+picker.updatePresentation({});

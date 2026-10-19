@@ -64,7 +64,7 @@ export class Table<Row> implements Component {
   };
 
   /** Fully replaces configuration; omitted optional settings return to defaults. */
-  setOptions(options: TableOptions<Row>): void {
+  replaceOptions(options: TableOptions<Row>): void {
     validateOptions(options);
     this.options = this.snapshot(options);
     this.invalidate();

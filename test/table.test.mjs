@@ -128,7 +128,7 @@ test("failed setters and renders preserve the last successful cached result", ()
   assert.equal(calls, 3);
 });
 
-test("setOptions rejects invalid configuration atomically, preserving cached and uncached layouts", () => {
+test("replaceOptions rejects invalid configuration atomically, preserving cached and uncached layouts", () => {
   let calls = 0;
   const columns = [
     {
@@ -147,7 +147,7 @@ test("setOptions rejects invalid configuration atomically, preserving cached and
     { columns, rows: [], padding: -1, border: "ascii" },
     { columns: [{ ...columns[0], width: 0 }], rows: [], padding: 0 },
   ]) {
-    assert.throws(() => table.setOptions(invalid), RangeError);
+    assert.throws(() => table.replaceOptions(invalid), RangeError);
     assert.deepEqual(table.render(8), ["ok"]);
     assert.deepEqual(table.getWindow(8), window);
   }
@@ -156,7 +156,7 @@ test("setOptions rejects invalid configuration atomically, preserving cached and
   assert.equal(calls, 2);
 });
 
-test("setOptions refreshes reused references without mutating caller-owned data", () => {
+test("replaceOptions refreshes reused references without mutating caller-owned data", () => {
   let text = "a";
   let calls = 0;
   const rows = Object.freeze([Object.freeze({})]);
@@ -175,19 +175,19 @@ test("setOptions refreshes reused references without mutating caller-owned data"
   const table = new Table(options);
   assert.equal(table.render(2).length, 1);
   text = "abcd";
-  table.setOptions(options);
+  table.replaceOptions(options);
   assert.equal(calls, 1); // Replacement does not render eagerly.
   assert.equal(table.render(2).length, 2);
   assert.deepEqual(table.render(2), ["\x1b[31mab\x1b[39m", "\x1b[31mcd\x1b[39m"]);
   assert.equal(calls, 2);
 });
 
-test("setOptions changes presentation on the same table and keeps output width-bounded", () => {
+test("replaceOptions changes presentation on the same table and keeps output width-bounded", () => {
   const columns = [{ id: "x", header: "H", value: row => row }];
   const rows = ["a", "b"];
   const table = new Table({ columns, rows, padding: 0, showHeader: false });
   assert.deepEqual(table.render(8), ["a", "b"]);
-  table.setOptions({
+  table.replaceOptions({
     columns,
     rows,
     border: "ascii",
@@ -205,7 +205,7 @@ test("setOptions changes presentation on the same table and keeps output width-b
     "| b    |",
     "+------+",
   ]);
-  table.setOptions({
+  table.replaceOptions({
     columns,
     rows: [],
     border: "rounded",
@@ -219,7 +219,7 @@ test("setOptions changes presentation on the same table and keeps output width-b
   }
 });
 
-test("setOptions omission resets defaults and removes theme, with a shallow options snapshot", () => {
+test("replaceOptions omission resets defaults and removes theme, with a shallow options snapshot", () => {
   let styles = 0;
   const columns = [{ id: "x", header: "H", value: row => row }];
   const table = new Table({
@@ -241,12 +241,12 @@ test("setOptions omission resets defaults and removes theme, with a shallow opti
   table.render(12);
   assert.equal(styles, 2);
   const replacement = { columns, rows: ["a", "b"] };
-  table.setOptions(replacement);
+  table.replaceOptions(replacement);
   replacement.border = "ascii";
   replacement.rows = [];
   assert.deepEqual(table.render(12), ["H", "a", "b"]);
   assert.equal(styles, 2);
-  table.setOptions({ columns, rows: [] });
+  table.replaceOptions({ columns, rows: [] });
   assert.deepEqual(table.render(12), ["H      ", "No rows"]);
 });
 
@@ -417,7 +417,7 @@ test("window options are snapshotted and invalid replacements preserve output", 
     for (const field of ["offset", "maxHeight", "keepVisible"]) {
       const replacement = { offset: 0, maxHeight: 1, [field]: invalid };
       assert.throws(() => table.setWindow(replacement), RangeError);
-      assert.throws(() => table.setOptions({ ...options, window: replacement }), RangeError);
+      assert.throws(() => table.replaceOptions({ ...options, window: replacement }), RangeError);
       assert.deepEqual(table.render(8), ["b"]);
     }
   }
@@ -425,6 +425,6 @@ test("window options are snapshotted and invalid replacements preserve output", 
   table.setWindow(next);
   next.offset = 1;
   assert.deepEqual(table.render(8), ["a"]);
-  table.setOptions({ ...options, window: undefined });
+  table.replaceOptions({ ...options, window: undefined });
   assert.deepEqual(table.render(8), ["a", "b"]);
 });

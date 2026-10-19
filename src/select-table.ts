@@ -383,14 +383,14 @@ export class SelectTable<Row> implements Component {
   }
 
   /** Merge presentation settings; undefined restores defaults. Retain state, adjusting scroll only to fit. */
-  setOptions(options: {
+  updatePresentation(options: {
     [Key in "emptyText" | "padding" | "border" | "showHeader" | "expand"]?:
       TableOptions<Row>[Key] | undefined;
   }): void {
     // Runtime defaults already handle explicit undefined; keep constructor option types strict.
     const next = { ...this.options, ...options } as SelectTableOptions<Row>;
     // Table validates before committing; a rejected update leaves both configurations intact.
-    this.table.setOptions(
+    this.table.replaceOptions(
       this.tableOptions(
         this.visible.map(entry => entry.row),
         next,

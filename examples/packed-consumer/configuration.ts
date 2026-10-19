@@ -14,8 +14,8 @@ const options: TableOptions<Row> = {
   theme: { cell: text => text },
 };
 const table = new Table<Row>({ columns: options.columns, rows: [] });
-table.setOptions(options);
+table.replaceOptions(options);
 // Full replacement resets presentation defaults and removes the theme.
-table.setOptions({ columns: options.columns, rows: [] });
+table.replaceOptions({ columns: options.columns, rows: [] });
 const component: Component = table;
 component.render(40);
