@@ -10,10 +10,8 @@ import { Table } from "./table.js";
 import { tableFrame } from "./frame.js";
 import type { CellContext, TableColumn, TableOptions, TableTheme } from "./types.js";
 
-export interface SelectTableOptions<Row> extends Omit<
-  TableOptions<Row>,
-  "window" | "showRowSeparators"
-> {
+/** Selector options require maxVisible, maxHeight, or both. */
+export type SelectTableOptions<Row> = Omit<TableOptions<Row>, "window" | "showRowSeparators"> & {
   /** Positive safe integer row cap, excluding chrome. Required unless maxHeight is supplied. */
   maxVisible?: number;
   /** Nonnegative safe integer line budget for the entire selector, including scroll info. */
@@ -33,7 +31,7 @@ export interface SelectTableOptions<Row> extends Omit<
   onSelectionChange?: (row: Row | null) => void;
   /** When a selected ID disappears, choose its neighbor (default) or clear until navigation. */
   onRemoved?: "neighbor" | "clear";
-}
+} & ({ maxVisible: number } | { maxHeight: number });
 
 export interface SelectTableNavigationState {
   canMoveUp: boolean;
