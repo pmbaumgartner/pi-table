@@ -7,7 +7,7 @@ type Issue = { title: string; working: boolean };
 // Match only source title text, never the semantic prefix or padded output.
 function titleSpans(row: Issue, query: string): readonly CellSpan[] {
   return [
-    { text: row.working ? "working · " : "next · ", style: row.working ? "working" : "next" },
+    { text: row.working ? "working · " : "next · ", token: row.working ? "working" : "next" },
     ...matchSpans(row.title, query),
   ];
 }

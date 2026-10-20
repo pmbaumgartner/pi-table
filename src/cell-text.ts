@@ -44,7 +44,7 @@ export function normalizeCell(value: CellValue): CellText {
   }
   const raw = value.map(span => span.text).join("");
   const owners = value.flatMap(span =>
-    Array<string | undefined>(span.text.length).fill(span.style),
+    Array<string | undefined>(span.text.length).fill(span.token),
   );
   // Match the sequences recognized by Pi's stripTerminalSequences. Work on the
   // concatenation, not individual spans, so control sequences can cross tokens.
@@ -90,13 +90,13 @@ export function splitCell(cell: CellText): CellText[] {
 export function singleLineCell(value: CellValue): CellValue {
   const cell = normalizeCell(value);
   if (!cell.rich) return cell.text.replace(/\n+/g, " ").trim();
-  const spans: { text: string; style?: string }[] = [];
+  const spans: { text: string; token?: string }[] = [];
   const start = cell.text.length - cell.text.trimStart().length;
   const end = cell.text.trimEnd().length;
   for (let i = start; i < end; i++) {
     const ch = cell.text[i]!;
-    const style = cell.tokens[i];
-    spans.push({ text: ch === "\n" ? " " : ch, ...(style === undefined ? {} : { style }) });
+    const token = cell.tokens[i];
+    spans.push({ text: ch === "\n" ? " " : ch, ...(token === undefined ? {} : { token }) });
     if (ch === "\n") while (cell.text[i + 1] === "\n") i++;
   }
   return spans;

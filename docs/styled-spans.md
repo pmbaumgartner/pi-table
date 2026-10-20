@@ -7,7 +7,7 @@ Implementation: `pi-table#9a39` (Red; blocks downstream `pi-kata#vz20`).
 ## Decision and motivation
 
 Allow a cell accessor to return a readonly sequence of literal-text spans with
-optional semantic style tokens. Resolve tokens through a live theme callback
+optional semantic tokens. Resolve tokens through a live theme callback
 only after layout. Keep scalar cells and their whole-cell styling contract.
 
 This handles `working ·` / `next ·` prefixes, inline badges, and search matches
@@ -21,7 +21,7 @@ remain screen-owned; pi-table never matches automatically. The opt-in pure
 ```ts
 export interface CellSpan {
   text: string;
-  style?: string;
+  token?: string;
 }
 
 export type CellValue = string | number | boolean | null | undefined | readonly CellSpan[];
@@ -29,16 +29,16 @@ export type CellValue = string | number | boolean | null | undefined | readonly 
 // Addition to TableTheme<Row>:
 // span?: (
 //   text: string,
-//   style: string | undefined,
+//   token: string | undefined,
 //   context: CellContext<Row>,
 // ) => string;
 ```
 
-`style` is an opaque, consumer-defined token, not an SGR sequence or a Pi theme
+`token` is an opaque, consumer-defined label, not an SGR sequence or a Pi theme
 color name. No built-in token vocabulary, token registry, nested spans, overlapping
 ranges, callbacks in cell values, or generic parameter for a token union.
 Empty arrays display as empty cells; empty spans add no text. Unstyled spans may
-omit `style`. Plain strings never acquire spans automatically.
+omit `token`. Plain strings never acquire spans automatically.
 
 Example usage (see also the runnable [styled-spans extension](../examples/styled-spans.ts)):
 
@@ -47,7 +47,7 @@ const titleColumn = {
   id: "title",
   header: "Title",
   value: (row: Issue) => [
-    { text: row.working ? "working · " : "", style: "working" },
+    { text: row.working ? "working · " : "", token: "working" },
     { text: row.title },
   ],
   compare: (a: Issue, b: Issue) => a.title.localeCompare(b.title),
@@ -69,7 +69,7 @@ const theme: TableTheme<Issue> = {
 ```ts
 import { matchSpans, type MatchSpansOptions } from "@local/pi-table";
 
-const options: MatchSpansOptions = { style: "match", caseSensitive: false };
+const options: MatchSpansOptions = { token: "match", caseSensitive: false };
 const spans = matchSpans("Build build", "BUILD", options);
 // Feed spans to a column accessor; resolve "match" in theme.span above.
 ```
@@ -82,7 +82,7 @@ graphemes, and merges touching highlighted runs. For example, `banana` with
 highlights the entire emoji. Concatenated span texts equal the input exactly.
 Empty text, empty queries, and unmatched queries return a single plain span.
 
-The default token is `"match"`; `style` overrides it. Case is ignored by default;
+The default token is `"match"`; `token` overrides it. Case is ignored by default;
 `caseSensitive: true` uses exact literal matching. Case-insensitive matching
 lowercases **each grapheme** using JavaScript's locale-independent `toLowerCase`.
 Transformed offsets are mapped by grapheme, not reused as source offsets, so
@@ -129,12 +129,12 @@ and multiline filler also have no token. Headers and empty messages remain scala
 ### Styling and precedence
 
 For scalar cells, `theme.cell` still receives one whole aligned/padded segment per
-physical line, exactly as today. For span-valued cells:
+physical line, exactly as today. For rich cells:
 
 - If `theme.span` is absent, render the plain stream through `theme.cell` as today.
 - If `theme.span` is present, it owns the complete cell presentation. Call it on
   nonempty output runs, including unstyled content and generated spaces/ellipsis
-  with `style === undefined`. Do **not** call `theme.cell` for that cell.
+  with `token === undefined`. Do **not** call `theme.cell` for that cell.
 - An unknown token is not an error; the callback chooses its fallback. With no
   styling callbacks, the result is the same literal cell as its scalar equivalent.
 

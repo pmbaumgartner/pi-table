@@ -33,7 +33,7 @@ test("rich normalization and layout equal scalar across split controls, CRLF and
   ];
   for (const text of cases) {
     // UTF-16 splits deliberately include surrogate pairs and control terminators.
-    const spans = text.split("").map((text, i) => ({ text, style: String(i) }));
+    const spans = text.split("").map((text, i) => ({ text, token: String(i) }));
     for (const overflow of ["wrap", "ellipsis"]) {
       for (const width of [1, 2, 4, 9]) {
         const calls = [];
@@ -51,12 +51,12 @@ test("cross-token graphemes, tabs and unrepresentable glyphs keep first source t
   const calls = [];
   const table = make(
     [
-      { text: "\x1b[", style: "control" },
-      { text: "31ma", style: "base" },
-      { text: "\u0301", style: "mark" },
-      { text: "👩", style: "emoji" },
-      { text: "‍💻", style: "tail" },
-      { text: "\t", style: "tab" },
+      { text: "\x1b[", token: "control" },
+      { text: "31ma", token: "base" },
+      { text: "\u0301", token: "mark" },
+      { text: "👩", token: "emoji" },
+      { text: "‍💻", token: "tail" },
+      { text: "\t", token: "tab" },
     ],
     { width: 10 },
     { theme: recorder(calls) },
@@ -72,7 +72,7 @@ test("cross-token graphemes, tabs and unrepresentable glyphs keep first source t
     ],
   );
   calls.length = 0;
-  make([{ text: "😀z", style: "wide" }], { width: 1 }, { theme: recorder(calls) }).render(40);
+  make([{ text: "😀z", token: "wide" }], { width: 1 }, { theme: recorder(calls) }).render(40);
   assert.deepEqual(
     calls.map(({ text, token }) => [text, token]),
     [
@@ -86,8 +86,8 @@ test("wrap drops source whitespace and ellipsis never inherits a token", () => {
   const calls = [];
   make(
     [
-      { text: "abc ", style: "first" },
-      { text: "def", style: "second" },
+      { text: "abc ", token: "first" },
+      { text: "def", token: "second" },
     ],
     { width: 3 },
     { theme: recorder(calls) },
@@ -102,7 +102,7 @@ test("wrap drops source whitespace and ellipsis never inherits a token", () => {
   for (const width of [1, 2, 3, 5]) {
     calls.length = 0;
     make(
-      [{ text: "abcdefghi", style: "match" }],
+      [{ text: "abcdefghi", token: "match" }],
       { width, overflow: "ellipsis" },
       { theme: recorder(calls) },
     ).render(40);
@@ -127,7 +127,7 @@ test("alignment, border padding and multiline filler are unstyled; scalar fallba
         header: "",
         width: 4,
         align: "center",
-        value: () => [{ text: "x", style: "tag" }],
+        value: () => [{ text: "x", token: "tag" }],
       },
       { id: "scalar", header: "", width: 1, value: () => "a\nb" },
     ],
@@ -148,7 +148,7 @@ test("alignment, border padding and multiline filler are unstyled; scalar fallba
   );
   const segments = [];
   const fallback = make(
-    [{ text: "x", style: "tag" }],
+    [{ text: "x", token: "tag" }],
     { width: 4, align: "right" },
     {
       theme: {
@@ -164,7 +164,7 @@ test("alignment, border padding and multiline filler are unstyled; scalar fallba
 });
 
 test("protected natural widths and live-theme invalidation retain source tokens", () => {
-  const spans = [{ text: "long", style: "match" }, { text: " title" }];
+  const spans = [{ text: "long", token: "match" }, { text: " title" }];
   let color = 31;
   let reads = 0;
   const table = make(
@@ -196,9 +196,9 @@ test("protected natural widths and live-theme invalidation retain source tokens"
 test("picker flattening retains tokens and supplies current selection/focus context", () => {
   const rows = [{ id: "a" }, { id: "b" }];
   const spans = [
-    { text: " \r", style: "trim" },
-    { text: "\nA\r", style: "title" },
-    { text: "\n\nB  ", style: "match" },
+    { text: " \r", token: "trim" },
+    { text: "\nA\r", token: "title" },
+    { text: "\n\nB  ", token: "match" },
   ];
   const calls = [];
   const picker = new SelectTable({
@@ -236,7 +236,7 @@ test("picker flattening retains tokens and supplies current selection/focus cont
       id: "title",
       header: "",
       width: 4,
-      value: () => [...spans, { text: " more", style: "tail" }],
+      value: () => [...spans, { text: " more", token: "tail" }],
     },
   ]);
   assert.deepEqual(plain(picker), ["  A...", "• A..."]);
@@ -254,8 +254,8 @@ test("picker flattening retains tokens and supplies current selection/focus cont
       header: "",
       width: 4,
       value: () => [
-        { text: " ", style: "trimmed" },
-        { text: "\u0301A", style: "mark" },
+        { text: " ", token: "trimmed" },
+        { text: "\u0301A", token: "mark" },
       ],
     },
   ]);

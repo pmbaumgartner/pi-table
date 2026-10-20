@@ -133,7 +133,7 @@ export function allocateWidths<Row>(
   natural: number[],
   budget: number,
   expand: boolean,
-  spanningContentWidth = 0,
+  fullWidthContent = 0,
 ): number[] {
   const widths = columns.map(c => c.width ?? c.minWidth ?? 1);
   const caps = columns.map(c => c.width ?? c.maxWidth ?? MAX_WIDTH);
@@ -145,13 +145,13 @@ export function allocateWidths<Row>(
     targets.map((target, i) => target - widths[i]!),
     remaining(),
   );
-  // Spanning content has no column affinity. Grow weights apply only to expansion.
-  const spanDeficit = spanningContentWidth - widths.reduce((sum, w) => sum + w, 0);
+  // Full-width content has no column affinity. Grow weights apply only to expansion.
+  const fullWidthDeficit = fullWidthContent - widths.reduce((sum, w) => sum + w, 0);
   distribute(
     widths,
     caps,
     columns.map(c => (c.width === undefined ? 1 : 0)),
-    Math.min(remaining(), Math.max(0, spanDeficit)),
+    Math.min(remaining(), Math.max(0, fullWidthDeficit)),
   );
   if (expand)
     distribute(

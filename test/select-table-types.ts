@@ -16,7 +16,7 @@ createPicker(rowBudget);
 createPicker(heightBudget);
 createPicker(bothBudgets);
 
-// @ts-expect-error A selector needs a row cap or total-height budget.
+// @ts-expect-error A picker needs a row cap or line budget.
 const noBudget: SelectTableOptions<string> = common;
 // @ts-expect-error The constructor enforces the same public constraint.
 new SelectTable(common);

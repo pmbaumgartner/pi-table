@@ -1,16 +1,16 @@
 import type { CellSpan, CellValue, TableColumn, TableTheme } from "@local/pi-table";
 
 const spans: readonly CellSpan[] = Object.freeze([
-  { text: "working · ", style: "working" },
+  { text: "working · ", token: "working" },
   { text: "title" },
 ]);
 const richValue: CellValue = spans;
 const richColumn: TableColumn<string> = { id: "rich", header: "Rich", value: () => spans };
 const richTheme: TableTheme<string> = {
   span: (text, token, context) => {
-    const style: string | undefined = token;
+    const resolved: string | undefined = token;
     const row: string = context.row;
-    void style;
+    void resolved;
     void row;
     return text;
   },

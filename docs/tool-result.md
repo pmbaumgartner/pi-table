@@ -118,7 +118,7 @@ A new component is built for each partial/final callback, avoiding stale rows
 and error state. Columns declare their priorities and Table selects the visible
 subset from their minimum widths at the supplied render width. The extension
 uses `table.measure(width).hiddenColumns` to build its own hidden-header notice;
-the core adds no disclosure line. No column replacement is needed when resizing,
+the core adds no hidden-column notice. No column replacement is needed when resizing,
 so same-width rendering retains Table's cache.
 The unbordered full/ID-and-text/text-only layouts reserve 11/5/0 terminal cells
 for fixed fields and column gaps, with no selection gutter. Todo text has a

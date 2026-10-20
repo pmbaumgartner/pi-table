@@ -5,7 +5,7 @@
 /** Literal source text with an optional consumer-defined semantic token. */
 export interface CellSpan {
   text: string;
-  style?: string;
+  token?: string;
 }
 
 export type CellValue = string | number | boolean | null | undefined | readonly CellSpan[];
@@ -23,7 +23,7 @@ export interface RowSortOptions {
 interface ColumnDefinition<Row> {
   id: string;
   header: string;
-  /** Disclosure/accessibility text, defaulting to header; does not affect rendering. */
+  /** Hidden-column notice and accessibility text, defaulting to header; does not affect rendering. */
   label?: string;
   /** Finite importance, default 0. Lower drops first; ties drop rightmost first.
    * The first highest-priority column is primary and is never dropped. */
@@ -87,8 +87,8 @@ export interface TableTheme<Row> {
   border?: (text: string) => string;
   cell?: (text: string, context: CellContext<Row>) => string;
   /** Rich cells only: all nonempty runs after layout, including unstyled generated content.
-   * When present, replaces cell styling for span-valued cells. */
-  span?: (text: string, style: string | undefined, context: CellContext<Row>) => string;
+   * When present, replaces cell styling for rich cells. */
+  span?: (text: string, token: string | undefined, context: CellContext<Row>) => string;
   /** Each ellipsized message line, including interior filler for bordered tables. */
   emptyText?: (text: string) => string;
 }
@@ -108,11 +108,11 @@ export interface TableOptions<Row> {
   /** Zero-row message, default "No rows"; empty normalized text suppresses it. */
   emptyText?: string;
   theme?: TableTheme<Row>;
-  /** Whole-row vertical viewport; sizing always uses every supplied row. */
+  /** Whole-row vertical window; sizing always uses every supplied row. */
   window?: TableWindow;
 }
 
-/** Responsive metadata at the exact width passed to render; no disclosure line is added. */
+/** Responsive metadata at the exact width passed to render; no hidden-column notice is added. */
 export interface TableMeasurement {
   /** Hidden columns in definition order, with original headers and resolved labels. */
   hiddenColumns: { id: string; header: string; label: string }[];
@@ -132,5 +132,5 @@ export interface TableWindowInfo {
   start: number;
   end: number;
   total: number;
-  status: "ready" | "too-narrow" | "hidden";
+  status: "ready" | "too-narrow" | "blank";
 }

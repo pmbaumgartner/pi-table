@@ -37,7 +37,7 @@ test("priority drops and restores columns at exact minima including gaps", () =>
   assert.deepEqual(table.render(3), ["..."]);
 });
 
-test("disclosure labels preserve compact headers and refresh after column replacement", () => {
+test("hidden-column notice labels preserve compact headers and refresh after column replacement", () => {
   const columns = [
     { id: "task", header: "Task", minWidth: 4, priority: 1, value: () => "work" },
     { id: "priority", header: "P", label: "Priority", shrink: false, value: () => "1" },
@@ -211,7 +211,7 @@ test("non-shrinking natural sizing respects maxWidth, visible multiline content 
   assert.equal(make({}).getWindow(5).status, "too-narrow");
 });
 
-test("selector disclosure preserves source headers and labels across column updates and resizing", () => {
+test("picker hidden-column notices preserve source headers and labels across column updates and resizing", () => {
   const primary = { id: "task", header: "Task", width: 4, priority: 1, value: () => "work" };
   const detail = { id: "detail", header: "  Detail\nname  ", shrink: false, value: () => "x" };
   const table = new SelectTable({
@@ -247,7 +247,7 @@ test("selector disclosure preserves source headers and labels across column upda
   check(replacement.header, replacement.header, "Other name");
 });
 
-test("selector measurement uses the render gutter and keeps selection across resizing", () => {
+test("picker measurement uses the render gutter and keeps selection across resizing", () => {
   const table = new SelectTable({
     columns,
     rows: [{ id: "row" }],

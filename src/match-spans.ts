@@ -2,7 +2,7 @@ import type { CellSpan } from "./types.js";
 
 export interface MatchSpansOptions {
   /** Semantic token for matched text; defaults to "match". */
-  style?: string;
+  token?: string;
   /** Match exact case instead of lowercasing each grapheme; defaults to false. */
   caseSensitive?: boolean;
 }
@@ -50,10 +50,10 @@ export function matchSpans(
     const range = ranges[rangeIndex];
     // Intersection expands even a partial match to its whole source grapheme.
     // Folded offsets never become source offsets, including after İ -> i + dot.
-    const style = range && range.start < segment.end ? (options.style ?? "match") : undefined;
+    const token = range && range.start < segment.end ? (options.token ?? "match") : undefined;
     const previous = spans.at(-1);
-    if (previous && previous.style === style) previous.text += segment.text;
-    else spans.push({ text: segment.text, ...(style === undefined ? {} : { style }) });
+    if (previous && previous.token === token) previous.text += segment.text;
+    else spans.push({ text: segment.text, ...(token === undefined ? {} : { token }) });
   }
   return spans;
 }

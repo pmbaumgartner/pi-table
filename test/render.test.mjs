@@ -368,7 +368,7 @@ test("empty messages follow headers and use allocated table width", () => {
   assert.deepEqual(new Table(options).render(0), []);
 });
 
-test("empty messages align with padded cells and style the full spanning segment", () => {
+test("empty messages align with padded cells and style the full full-width segment", () => {
   const seen = [];
   const options = {
     columns: [auto("a", { header: "H", width: 2 })],
@@ -422,7 +422,7 @@ test("empty-message allocation includes its indent without expanding to the comp
   ]);
 });
 
-test("automatic empty tables size normalized spanning messages even without headers", () => {
+test("automatic empty tables size normalized full-width messages even without headers", () => {
   const options = { columns: [auto("name", { header: "Name" })], rows: [], padding: 0 };
   assert.deepEqual(new Table({ ...options, showHeader: false }).render(80), ["No rows"]);
   assert.deepEqual(new Table(options).render(80), ["Name   ", "No rows"]);
@@ -436,7 +436,7 @@ test("automatic empty tables size normalized spanning messages even without head
   assert.deepEqual(new Table({ ...options, emptyText: "\x1b[31m\x00" }).render(80), ["Name"]);
 });
 
-test("spanning deficits share automatic capacity with caps, fixed widths and overhead", () => {
+test("full-width deficits share automatic capacity with caps, fixed widths and overhead", () => {
   const options = {
     columns: [auto("a", { width: 2 }), auto("b", { maxWidth: 2, grow: 0 }), auto("c", { grow: 0 })],
     rows: [],
@@ -618,7 +618,7 @@ function assertSgrText(lines, expectedLines) {
   );
 }
 
-test("empty-message styling callbacks receive normalized physical lines and close spanning styles", () => {
+test("empty-message styling callbacks receive normalized physical lines and close full-width styles", () => {
   const options = {
     columns: [auto("a", { width: 5 })],
     rows: [],

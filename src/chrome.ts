@@ -1,5 +1,5 @@
 /** Internal vertical chrome facts; row heights, separators, and empty text are body lines. */
-export function tableFrame({
+export function tableChrome({
   headerHeight,
   bordered,
   hasData,

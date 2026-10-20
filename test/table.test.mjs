@@ -367,7 +367,7 @@ test("metadata queries never style and share whole-row responsive geometry with 
   );
   const columns = [
     { id: "plain", header: "Plain", width: 5, value: row => row.text },
-    { id: "rich", header: "Rich", width: 5, value: row => [{ text: row.text, style: "accent" }] },
+    { id: "rich", header: "Rich", width: 5, value: row => [{ text: row.text, token: "accent" }] },
     { id: "extra", header: "Extra\nheader", label: "Details", width: 8, value: row => row.text },
   ];
   let options = {

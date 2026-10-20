@@ -3,7 +3,7 @@ import test from "node:test";
 import { makePlainSelectTheme } from "./helpers/select-fixtures.mjs";
 import { matchSpans, Table, SelectTable } from "../dist/index.js";
 
-const marked = text => ({ text, style: "match" });
+const marked = text => ({ text, token: "match" });
 
 function check(text, query, expected, options) {
   const actual = matchSpans(text, query, options);
@@ -31,9 +31,9 @@ test("matches every literal occurrence ignoring case, with exact-case and token 
     marked("BUILD"),
     { text: "!" },
   ]);
-  check("Build build", "build", [{ text: "Build " }, { text: "build", style: "hit" }], {
+  check("Build build", "build", [{ text: "Build " }, { text: "build", token: "hit" }], {
     caseSensitive: true,
-    style: "hit",
+    token: "hit",
   });
   check("a.b a*b", ".", [{ text: "a" }, marked("."), { text: "b a*b" }]);
 });
@@ -86,8 +86,8 @@ test("Table and SelectTable resolve highlighted spans through their theme hook",
       showHeader: false,
       padding: 0,
       theme: {
-        span: (text, style) => {
-          calls.push({ text, style });
+        span: (text, token) => {
+          calls.push({ text, token });
           return text;
         },
       },
@@ -95,7 +95,7 @@ test("Table and SelectTable resolve highlighted spans through their theme hook",
     assert.ok(component.render(40).some(line => line.includes("Build build")));
     assert.equal(
       calls
-        .filter(call => call.style === "match")
+        .filter(call => call.token === "match")
         .map(call => call.text)
         .join(""),
       "Buildbuild",

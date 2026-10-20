@@ -40,7 +40,7 @@ const make = (options = {}) =>
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
 
-test("selector metadata never invokes table or selection styling after updates", () => {
+test("picker metadata never invokes table or selection styling after updates", () => {
   const calls = new Set();
   const record = names =>
     Object.fromEntries(
@@ -60,7 +60,7 @@ test("selector metadata never invokes table or selection styling after updates",
     border: "ascii",
     columns: [
       ...columns,
-      { id: "rich", header: "Rich", value: row => [{ text: row.name, style: "accent" }] },
+      { id: "rich", header: "Rich", value: row => [{ text: row.name, token: "accent" }] },
     ],
   });
   const check = () => {
@@ -127,7 +127,7 @@ test("component callbacks can be forwarded directly or called detached", () => {
   });
   assert.deepEqual(measure(10), picker.measure(10));
   component.handleInput("y");
-  assert.deepEqual(selected, [], "measurement does not arm confirmation");
+  assert.deepEqual(selected, [], "measurement does not set the confirmation guard");
   assert.deepEqual(component.render(10), picker.render(10));
   handleInput("y");
   assert.deepEqual(selected, [items[0]]);
@@ -159,7 +159,7 @@ test("component callbacks can be forwarded directly or called detached", () => {
   assert.match(render(10).join("\n"), /→ Again/);
 });
 
-test("total line budgets include borders, headers, empty messages and conditional scroll info", () => {
+test("line budgets include borders, headers, empty messages and conditional position lines", () => {
   for (const border of ["none", "square", "rounded", "ascii"]) {
     for (const showHeader of [false, true]) {
       const overhead = (showHeader ? 1 : 0) + (border === "none" ? 0 : 2 + (showHeader ? 1 : 0));
@@ -199,7 +199,7 @@ test("total line budgets include borders, headers, empty messages and conditiona
   }
 });
 
-test("fill keeps the height budget across filtering, empty rows, chrome and resizing", () => {
+test("fill keeps the line budget across filtering, empty rows, chrome and resizing", () => {
   for (const border of ["none", "rounded"]) {
     for (const showHeader of [false, true]) {
       for (const showPosition of [false, true]) {
@@ -311,7 +311,7 @@ test("position lines default to visible and can be hidden without losing filtere
   assert.equal(plain(picker).length, 4);
 });
 
-test("hidden position lines use no height budget and paging uses the reclaimed row", () => {
+test("hidden position lines use no line budget and paging uses the reclaimed row", () => {
   const picker = make({ showPosition: false, maxVisible: undefined, maxHeight: 4 });
   assert.deepEqual(plain(picker), plain(make()).slice(0, -1));
   picker.pageDown();
@@ -344,7 +344,7 @@ test("height resizing and filtering recalculate paging, preserve selection and h
   assert.equal(picker.getNavigationState().hasMoreRows, true);
   picker.setMaxHeight(2);
   assert.deepEqual(plain(picker), []);
-  picker.setMaxVisible(3); // Cannot bypass the total-height budget.
+  picker.setMaxVisible(3); // Cannot bypass the line budget.
   assert.deepEqual(plain(picker), []);
   picker.setMaxHeight(4);
   assert.match(plain(picker).join("\n"), /→ eeeee/);
@@ -372,7 +372,7 @@ test("undersized budgets disable selection input, retain state and allow cancell
   }
 });
 
-test("viewport resizing retains selected identity and adjusts paging and filtered position", () => {
+test("window resizing retains selected identity and adjusts paging and filtered position", () => {
   const picker = make();
   picker.select("e");
   picker.setMaxVisible(1);
@@ -448,10 +448,10 @@ test("empty text updates normalize lines, retain themes and restore defaults", (
   assert.equal(picker.getPosition().total, rows.length);
 });
 
-test("presentation chrome updates recalculate height budgets and keep selection visible", () => {
+test("presentation chrome updates recalculate line budgets and keep selection visible", () => {
   const picker = make({ maxVisible: undefined, maxHeight: 7 });
   picker.select("f");
-  picker.updatePresentation({ border: "square" }); // Two rows fit after chrome and scroll info.
+  picker.updatePresentation({ border: "square" }); // Two rows fit after chrome and the position line.
   assert.equal(plain(picker).length, 7);
   assert.match(plain(picker).join("\n"), /→.*ffffff/);
   picker.pageUp();
@@ -534,7 +534,7 @@ test("cell themes receive current selection and focus across columns, scrolling 
     assertLinesWithinWidth(lines, 40);
   };
   check(["a", "b"], "a", true);
-  picker.select("b"); // Same viewport: selection must not be cached.
+  picker.select("b"); // Same window: selection must not be cached.
   check(["a", "b"], "b", true);
   picker.select("f");
   check(["e", "f"], "f", true);
@@ -722,7 +722,7 @@ test("injected bindings replace defaults without changing the global manager", (
   assert.equal(fallback.getSelected(), rows[1]);
 });
 
-test("programmatic navigation matches keyboard wrapping, clamped pages, callbacks and viewport", () => {
+test("programmatic navigation matches keyboard wrapping, clamped pages, callbacks and window", () => {
   const changes = [],
     keyboardChanges = [];
   const picker = make({ onSelectionChange: row => changes.push(row) });

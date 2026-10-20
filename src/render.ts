@@ -13,7 +13,7 @@ import {
   layoutCell,
   type CellText,
 } from "./cell-text.js";
-import { tableFrame } from "./frame.js";
+import { tableChrome } from "./chrome.js";
 import type { TableMeasurement, TableOptions, TableWindowInfo } from "./types.js";
 
 function ellipsize(text: string, width: number): string {
@@ -37,7 +37,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   }
   validateOptions(options);
   if (width === 0 || options.columns.length === 0) {
-    return unavailable("hidden", []);
+    return unavailable("blank", []);
   }
   const padding = options.padding ?? 1;
   const border = options.border ?? "none";
@@ -61,13 +61,13 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
             bottom: border === "rounded" ? ["╰", "┴", "╯"] : ["└", "┴", "┘"],
             up: "┴",
           };
-  // Protected automatic columns need content-aware minima before responsive selection.
+  // Non-shrinking columns need content-aware minima before responsive selection.
   // Cache their normalized values so selected accessors still run only once per row.
-  const protectedValues = new Map<string, CellText[]>();
+  const nonShrinkingValues = new Map<string, CellText[]>();
   const sizedColumns = options.columns.map(column => {
     if (column.width !== undefined || column.shrink !== false) return column;
     const values = options.rows.map(row => normalizeCell(column.value(row)));
-    protectedValues.set(column.id, values);
+    nonShrinkingValues.set(column.id, values);
     let natural = column.minWidth ?? 1;
     const measureValue = (value: string) => {
       for (const line of value.split("\n")) natural = Math.max(natural, visibleWidth(line));
@@ -98,7 +98,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   for (const [rowIndex, row] of options.rows.entries())
     rows.push(
       measure(
-        columns.map(c => protectedValues.get(c.id)?.[rowIndex] ?? normalizeCell(c.value(row))),
+        columns.map(c => nonShrinkingValues.get(c.id)?.[rowIndex] ?? normalizeCell(c.value(row))),
       ),
     );
   const paddingOverhead = required - requiredWidth(columns, 0) - borderOverhead;
@@ -110,15 +110,15 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     (maximum, line) => Math.max(maximum, visibleWidth(line)),
     0,
   );
-  const spanOverhead = paddingOverhead + (glyphs ? columns.length - 1 : 0);
+  const fullWidthOverhead = paddingOverhead + (glyphs ? columns.length - 1 : 0);
   const widths = allocateWidths(
     columns,
     natural,
     contentBudget,
     options.expand ?? false,
-    Math.max(0, messageWidth + (glyphs ? padding : 0) - spanOverhead),
+    Math.max(0, messageWidth + (glyphs ? padding : 0) - fullWidthOverhead),
   );
-  const interiorWidth = widths.reduce((sum, value) => sum + value, 0) + spanOverhead;
+  const interiorWidth = widths.reduce((sum, value) => sum + value, 0) + fullWidthOverhead;
   if (!header && rows.length === 0 && message === "") return unavailable("ready", []);
 
   const wrap = (row: readonly CellText[][]) =>
@@ -131,7 +131,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     row.reduce((maximum, cell) => Math.max(maximum, cell.length), 1);
   const heights = wrappedRows.map(rowHeight);
   const headerHeight = wrappedHeader ? rowHeight(wrappedHeader) : 0;
-  const frame = tableFrame({
+  const chrome = tableChrome({
     headerHeight,
     bordered: !!glyphs,
     hasData: rows.length > 0,
@@ -142,7 +142,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
   return (requestedWindow: TableOptions<Row>["window"]) => {
     let start = Math.min(requestedWindow?.offset ?? 0, Math.max(0, rows.length - 1));
     const budget = requestedWindow
-      ? Math.max(0, requestedWindow.maxHeight - frame.chromeHeight)
+      ? Math.max(0, requestedWindow.maxHeight - chrome.chromeHeight)
       : Infinity;
     const target = requestedWindow?.keepVisible;
     if (target !== undefined && target < rows.length) {
@@ -166,7 +166,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
     }
     const window: TableWindowInfo = { start, end, total: rows.length, status: "ready" };
     const render = (theme: TableOptions<Row>["theme"]): string[] => {
-      if (requestedWindow && frame.chromeHeight > requestedWindow.maxHeight) return [];
+      if (requestedWindow && chrome.chromeHeight > requestedWindow.maxHeight) return [];
 
       const styleBorder = (text: string): string =>
         text && theme?.border ? theme.border(text) : text;
@@ -174,17 +174,21 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
       const gap = " ".repeat(glyphs || widths.length > 1 ? padding : 0);
       const edge = glyphs ? gap : "";
       const output: string[] = [];
-      const rule = (kind: "top" | "middle" | "bottom", spanning = false, toSpan = false): void => {
+      const rule = (
+        kind: "top" | "middle" | "bottom",
+        fullWidth = false,
+        toFullWidth = false,
+      ): void => {
         if (!glyphs) {
           output.push(styleBorder("─".repeat(interiorWidth)));
           return;
         }
         const [left, join, right] = glyphs[kind];
-        const segments = spanning ? [interiorWidth] : widths.map(w => w + 2 * padding);
+        const segments = fullWidth ? [interiorWidth] : widths.map(w => w + 2 * padding);
         output.push(
           styleBorder(
             left +
-              segments.map(w => glyphs.horizontal.repeat(w)).join(toSpan ? glyphs.up : join) +
+              segments.map(w => glyphs.horizontal.repeat(w)).join(toFullWidth ? glyphs.up : join) +
               right,
           ),
         );
@@ -238,7 +242,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
 
       if (header) {
         appendRow(wrappedHeader!, (segment, columnId) => theme?.header?.(segment, columnId));
-        if (frame.headerSeparator && rows.length > 0) rule("middle");
+        if (chrome.headerSeparator && rows.length > 0) rule("middle");
       }
       for (let rowIndex = start; rowIndex < end; rowIndex++) {
         const cells = wrappedRows[rowIndex]!;
@@ -254,7 +258,7 @@ export function prepareTable<Row>(options: TableOptions<Row>, width: number) {
         );
       }
       if (message !== "") {
-        if (frame.headerSeparator) rule("middle", false, true);
+        if (chrome.headerSeparator) rule("middle", false, true);
         for (const line of messageLines) {
           const text = edge + ellipsize(line, interiorWidth - edge.length);
           const segment = glyphs ? text + " ".repeat(interiorWidth - visibleWidth(text)) : text;
