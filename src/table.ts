@@ -39,6 +39,7 @@ export class Table<Row> implements Component {
     return (this.metadata ??= this.prepared.layout(this.options.window));
   }
 
+  /** Integer width 0–10,000 terminal cells; zero width renders nothing. */
   render = (width: number): string[] => {
     const metadata = this.layout(width);
     return (this.lines ??= metadata.render(this.options.theme)).slice();

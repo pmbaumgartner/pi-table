@@ -7,8 +7,17 @@ import {
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { Table, type TableColumn } from "@pmbaumgartner/pi-table";
 
-// Adapter for the installed Pi examples/extensions/todo.ts list result contract.
-// No tool execution, result rewriting, or automatic library registration.
+// Restyles list results of Pi's examples/extensions/todo.ts as a table; other actions
+// and tools keep their existing renderer. No tool execution or result rewriting: the
+// model still receives the todo tool's full text, so non-TUI modes stay useful.
+// Run from a checkout (consumer projects: use the node_modules copy and npx pi):
+//   pi --no-extensions \
+//     --extension ./node_modules/@earendil-works/pi-coding-agent/examples/extensions/todo.ts \
+//     --extension ./examples/tool-result.ts
+// Collapsed results show at most previewLineLimit data lines of whole rows plus a footer
+// using Pi's tools-expand binding; expanded results show every row in full. Render at the
+// width Pi supplies (already inside the tool shell). A real large-result producer should
+// bound model-facing content during execution, not truncate data in its renderer.
 type Todo = { id: number; text: string; done: boolean };
 type Details = { action: string; todos: Todo[]; error?: string };
 export const previewLineLimit = 5;

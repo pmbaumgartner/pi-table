@@ -27,7 +27,8 @@ export type SelectTableOptions<Row> = Omit<TableOptions<Row>, "window" | "showRo
   selectTheme: SelectListTheme;
   /** The manager injected by ctx.ui.custom(), so input follows the user's configured bindings. */
   keybindings: KeybindingsManager;
-  /** Confirm a rendered ID and row reference: selected for keyboard, explicitly targeted for mouse. */
+  /** Confirm a rendered ID and row reference: selected for keyboard, explicitly targeted for mouse.
+   * In-place row mutations are not detected; replace row objects to update actionable data. */
   onSelect?: (row: Row) => void;
   onCancel?: () => void;
   onSelectionChange?: (row: Row | null) => void;
@@ -66,6 +67,7 @@ export class SelectTable<Row> implements Component {
   private columns: readonly TableColumn<Row>[];
   private tableTheme: TableTheme<Row>;
   private selectTheme: SelectListTheme;
+  /** False quiets the selection marker and ignores keyboard input; a mouse press can request focus. */
   focused = true;
   /** Keep fullscreen viewport keys with this picker while it owns focus. */
   readonly capturesViewportInput = true;
@@ -297,6 +299,7 @@ export class SelectTable<Row> implements Component {
     );
   }
 
+  /** Screen-owned hint state. canConfirm reflects keyboard confirmation as of the latest render. */
   getNavigationState(): SelectTableNavigationState {
     const active = this.focused && this.filtered.length > 0 && this.rowCapacity() > 0;
     return {

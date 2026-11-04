@@ -2,7 +2,10 @@
  * Supports sizing, alignment, wrapping/ellipsis, borders and empty messages.
  * Styling callbacks run after layout.
  */
-/** Literal source text with an optional consumer-defined semantic token. */
+/**
+ * Literal source text with an optional consumer-defined semantic token.
+ * A span array is laid out as its concatenated plain text; graphemes are never split.
+ */
 export interface CellSpan {
   text: string;
   token?: string;

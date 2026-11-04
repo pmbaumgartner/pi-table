@@ -3,36 +3,43 @@
 Composable TypeScript tables and single-row pickers for Pi extension UIs.
 Requires Node.js **24** and Pi coding-agent/TUI **1.5.0** or newer. [MIT](LICENSE).
 
-## Quick start
+- `Table` is a responsive, content-sized table for widgets, screens and tool results.
+- `SelectTable` is a single-row picker built on `Table`, driven by Pi's keybindings and mouse.
+- `sortRows` and `matchSpans` are pure helpers for sorting and search highlighting.
 
-From a checkout, install dependencies and build:
-
-```sh
-npm ci
-npm run build
-pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
-```
-
-Run `/table-demo` for a live widget (`/table-demo clear` removes it), or
-`/table-screen` for a task picker. These bundled examples also demonstrate sorting,
-live updates and responsive hidden-column notices.
-
-For an extension project, install the library from npm:
+## Install
 
 ```sh
 npm install @pmbaumgartner/pi-table
 npm install --save-dev @earendil-works/pi-coding-agent@1.5.0
 ```
 
-Save either complete extension below in that project and load it with
-`npx pi --extension ./widget.ts` or `npx pi --extension ./picker.ts`.
-This is a library for extension authors, not a standalone Pi extension. Use
-`npm install`, not `pi install`: library imports register no commands and start
-no background work.
+This is a library for extension authors, not a Pi extension: use `npm install`,
+not `pi install`. Importing it registers no commands and starts no background work.
 
-## Widget example
+## Examples
 
-Save as `widget.ts`. Run `/tasks` to mount the table above the editor.
+Each bundled example is a complete extension. From a checkout, run `npm ci` and
+`npm run build` first. From a project that installed the package, use `npx pi` and
+the copies under `node_modules/@pmbaumgartner/pi-table/examples/`.
+
+| File                        | Try it                                              | Shows                                             |
+| --------------------------- | --------------------------------------------------- | ------------------------------------------------- |
+| `examples/widget.ts`        | `/table-demo`; `/table-demo clear` removes it       | Live-updating widget and responsive column hiding |
+| `examples/custom-screen.ts` | `/table-screen`                                     | Picker with filtering, sorting, mouse and hints   |
+| `examples/styled-spans.ts`  | `/table-spans`                                      | Semantic prefixes and search-match highlighting   |
+| `examples/tool-result.ts`   | Load with Pi's `todo.ts`, then ask Pi to list todos | Collapsed and expanded tool-result table previews |
+
+```sh
+pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
+pi --no-extensions \
+  --extension ./node_modules/@earendil-works/pi-coding-agent/examples/extensions/todo.ts \
+  --extension ./examples/tool-result.ts
+```
+
+## Widget
+
+Save as `widget.ts`, load it with `npx pi --extension ./widget.ts`, and run `/tasks`.
 
 ```ts
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -68,15 +75,16 @@ export default function (pi: ExtensionAPI) {
 }
 ```
 
-Remove it with `ctx.ui.setWidget("tasks", undefined)`. Forward `invalidate()`
-through wrappers so host theme changes refresh cached styling. After external
-data changes, use a setter and request a redraw with `tui.requestRender()`.
-Extensions own fetching, timers and their cleanup; the table needs no disposal.
+- Remove the widget with `ctx.ui.setWidget("tasks", undefined)`.
+- After data changes, call a setter such as `setRows`, then `tui.requestRender()`.
+  Setters invalidate the table but never schedule a redraw.
+- Forward `invalidate()` through any wrapper so host theme changes restyle the table.
+- Your extension owns fetching, timers and their cleanup; the table needs no disposal.
 
-## Picker example
+## Picker
 
-Save as `picker.ts`. Run `/pick-task`; configured selection keys navigate,
-confirm chooses a row, and cancel dismisses the screen.
+Save as `picker.ts`, load it with `npx pi --extension ./picker.ts`, and run
+`/pick-task`. Pi's configured selection keys navigate, confirm and cancel.
 
 ```ts
 import { getSelectListTheme, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -137,220 +145,96 @@ export default function (pi: ExtensionAPI) {
 }
 ```
 
-`Table` and `SelectTable` support extracting or directly forwarding `render`,
-`measure` and `invalidate`; `SelectTable.handleInput` and `handleMouse` are also bound
-to their instance.
-For example, `{ render: picker.render, invalidate: picker.invalidate }` needs no
-arrow wrappers. Call setters and other state-management methods on the instance.
-Keep wrappers when adding host behavior, as above: forwarding callbacks does not
-schedule redraws or refresh themes automatically. Inline interactions awaiting an answer
-pass `blocked: { kind: "question", message: "Choose a task" }` to `ctx.ui.custom()`
-so supporting terminals report Pi as waiting. Overlays do not use this option.
+When you wrap a `SelectTable` in your own component:
 
-Mouse dispatch is fullscreen-only; regular mode leaves the mouse to the terminal.
-Forward `handleMouse` and the `focused` getter/setter through wrappers so host focus
-reaches the picker. Return the child's `TuiMouseEventResult` unchanged: Pi uses its
-handled/focus/render flags for propagation, focus and redraws. Unlike keyboard input,
-mouse forwarding does not need an unconditional `requestRender()`. Composed screens
-must translate events into the child's last-rendered rectangle and reject outside hits;
-see `examples/custom-screen.ts`. Do not enable terminal mouse modes yourself.
+- Pass the `KeybindingsManager` that Pi injects into the `ctx.ui.custom` factory as
+  `keybindings`, and build displayed hints from the same manager. pi-table may resolve
+  its own pi-tui copy, whose global bindings do not include the user's configuration.
+- Forward `focused` (getter and setter), `capturesViewportInput`, `handleMouse` and
+  `invalidate`. In `invalidate`, reinstall themes with `setTheme` so they follow
+  host theme changes.
+- Call `tui.requestRender()` after `handleInput`. Return `handleMouse` results
+  unchanged; Pi reads their handled, focus and render flags.
+- Mouse input is fullscreen-only; never enable terminal mouse modes yourself. A screen
+  that draws other lines around the picker must translate events into the picker's
+  last-rendered rectangle and reject hits outside it, as `examples/custom-screen.ts` does.
+- Pass `blocked: { kind: "question", message }` to inline `ctx.ui.custom()` calls
+  that await an answer, so supporting terminals report Pi as waiting. Overlays don't
+  use this option.
 
-`SelectTable` keeps selection visible, wraps up/down navigation and clamps page
-moves. Left press selects a visible data row; click confirms that pressed row, even
-if no redraw occurred between press and click. Wheel navigation clamps one row at
-a time. Chrome, fill and notices are not row targets. It renders single-line, ellipsized rows behind a two-cell _selection gutter_
-(`→ ` or `• `), so table content is two cells narrower than the render width.
-`maxHeight` is the picker's _line budget_: it covers the table _chrome_ (headers,
-borders and header separator), data rows (or the empty message), and the position
-line when rows overflow. `maxVisible` optionally caps data rows as well (the _row cap_).
-The _row capacity_ is how many data rows actually fit: the smaller of the row cap and
-what the line budget leaves after chrome and any position line.
-The _screen_—your `ctx.ui.custom` component that hosts the picker—owns hints, text
-input, sorting, redraws and completion via `done`.
-The bundled `examples/custom-screen.ts` composes Pi's `Input` with `setFilter`,
-picker framing and configured navigation hints. Type to filter task names/statuses;
-backspace edits, escape clears a nonempty filter before closing, and ctrl+c cancels.
-`ctrl+s` toggles task sorting (unless bound to a selection action), with an arrow
-in the Task header. The window shrinks on short terminals; very short terminals
-show a resize/cancel recovery view instead of allowing invisible selection.
-The example uses `fill: true` to keep its centred panel height stable while filtering.
+`render`, `measure` and `invalidate` are bound to their instance on both components,
+as are `Table.getWindow` and `SelectTable.handleInput`/`handleMouse`. Forward them
+directly when the wrapper adds no behavior.
 
-## Options and API summary
+## How it works
 
-`new Table<Row>({ columns, rows, ...options })` accepts literal cell values:
-strings, numbers, booleans, `null`, `undefined`, and readonly `CellSpan[]` arrays.
-Nullish values display as empty cells. Terminal controls are stripped; cells wrap
-by default. Each span is `{ text: string; token?: string }`; tokens are opaque,
-consumer-defined semantics, not ANSI sequences.
+### Responsive columns
 
-### Columns
+Columns are content-sized unless `expand: true`. On narrow screens the lowest-`priority`
+columns hide first, and they return when space allows. The first highest-priority
+column is never hidden; if it cannot fit, a too-narrow notice replaces the table.
+The table adds no hidden-column notice of its own. Build one from
+`measure(width).hiddenColumns`, and set `label` when a short `header` such as `"P"`
+needs a readable name such as `"Priority"`.
 
-Each `TableColumn<Row>` requires a unique `id`, `header` and pure synchronous
-`value(row)` accessor.
+Use `shrink: false` for identity columns such as IDs and filenames. Their natural
+width becomes their minimum, so other columns shrink and hide first. Priority still
+applies to them.
 
-| Option                         | Meaning / default                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `width`                        | Fixed positive integer content width in terminal cells, excluding padding                             |
-| `minWidth`, `maxWidth`, `grow` | Automatic sizing instead of `width`; minimum `1`, maximum `10,000`, surplus weight `1`                |
-| `shrink`                       | Automatic sizing only: `false` preserves natural content width (capped by `maxWidth`); default `true` |
-| `align`                        | `"left"` (default), `"center"` or `"right"`                                                           |
-| `overflow`                     | `"wrap"` (default) or `"ellipsis"`                                                                    |
-| `label`                        | Hidden-column notice and accessibility text, default `header`; displayed headers and sizing unchanged |
-| `priority`                     | Finite importance, default `0`; lower-priority columns hide first on narrow screens                   |
-| `compare(a, b)`                | Optional row comparator for `sortRows`                                                                |
+### Windows and bounded previews
 
-Column widths (`width`, `minWidth`, `maxWidth`) must be integers from 1 to 10,000.
-`grow` accepts finite weights from 0 to 1,000, including fractions; zero disables
-surplus growth but still allows natural sizing.
+`window: { offset, maxHeight }` shows only the whole rows that fit in `maxHeight` lines,
+counting the header and borders. Columns are still sized from every row, so pass the
+full dataset rather than pre-slicing rows or lines. `getWindow(width)` reports what
+fit as half-open row bounds, which is enough for a "more" footer:
 
-Columns restore when space returns. The first highest-priority column, the
-_primary column_, is always retained; if it cannot fit, a too-narrow notice replaces the table.
-`measure(width).hiddenColumns` returns `{ id, header, label }[]` for a screen-owned hidden-column notice.
-`Table.measure(width)`, `Table.getWindow(width)` and `SelectTable.measure(width)`
-never invoke table or picker styling callbacks, including cold queries and queries
-after updates. They may validate options, evaluate pure synchronous value accessors,
-and normalize, size and wrap the full dataset. Queries share prepared geometry with
-render but never populate styled output; this is not a constant-time or speedup promise.
-Window updates reuse preparation; theme updates refresh only styled output. Width,
-data, columns, configuration changes and `invalidate()` refresh geometry. Returned
-metadata is defensive; external mutations still require invalidation.
-Use `label` for notices and accessible descriptions (for example, `header: "P",
-label: "Priority"`). Omitted labels fall back to the original `header`; `header`
-remains unchanged.
+```ts
+table.setWindow(expanded ? undefined : { offset: 0, maxHeight: 6 });
+// Inside render(width):
+const lines = table.render(width);
+const { end, total } = table.getWindow(width);
+if (end < total) lines.push(truncateToWidth(`... ${total - end} more`, width));
+```
 
-Use `shrink: false` (a _non-shrinking column_) for identity columns such as refs,
-IDs and filenames. Their natural width (the widest visible header or explicit cell line across all rows,
-respecting `minWidth` and `maxWidth`) becomes their minimum: other columns shrink,
-then lower-priority columns hide. Priority still applies to the non-shrinking column
-itself; it can hide after less important columns. If the primary column cannot
-fit, the usual too-narrow notice is shown instead of truncating it. `setRows`
-remeasures content automatically; no per-update `setColumns` is needed.
+A wrapped row that does not fit is omitted entirely, so read `getWindow` at the
+render width every time. Its `status` is `"ready"`, `"too-narrow"` or `"blank"`
+(zero width or no columns). To scroll, use `start` as the next `offset`.
+`examples/tool-result.ts` applies this to a collapsible tool-result renderer.
 
-### Table options
+### Picker height and selection
 
-| Option                            | Meaning / default                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `border`                          | `"none"` (default), `"square"`, `"rounded"` or `"ascii"`                                                                  |
-| `showHeader`, `showRowSeparators` | `true`, `false`                                                                                                           |
-| `padding`                         | Nonnegative integer, default `1`; gap between unbordered columns, per-side cell padding with borders                      |
-| `expand`                          | Fill available width, default `false` (content-sized)                                                                     |
-| `emptyText`                       | `"No rows"`; `""` suppresses the message                                                                                  |
-| `theme`                           | Optional `TableTheme<Row>` styling callbacks (recipe below)                                                               |
-| `window`                          | Optional `{ offset, maxHeight, keepVisible? }` whole-row window; indices are zero-based, height includes the entire table |
+`SelectTable` renders single-line, ellipsized rows behind a two-cell selection gutter,
+so table content is two cells narrower than the render width. Height is set by:
 
-`render(width): string[]` renders at an integer terminal width from 0 to 10,000.
-`padding` also accepts integers from 0 to 10,000. Out-of-range sizing values throw
-`RangeError`.
-`getWindow(width)` returns `{ start, end, total, status }`, with half-open row
-bounds and status `"ready"`, `"too-narrow"` or `"blank"` (zero width or no columns,
-so nothing renders). Windowed rendering
-sizes columns from the full dataset; retain `start` as the next scroll offset.
+- `maxHeight`, the line budget for the whole picker: headers, borders, data rows or
+  the empty message, and the position line shown when rows overflow.
+- `maxVisible`, a cap on data rows. Supply either or both; the line budget wins.
+- `fill: true`, which pads to exactly `maxHeight` so centred overlays stay put while
+  filtering.
+- `showPosition: false`, which omits the position line when your screen shows it
+  elsewhere.
 
-Update with `setRows(rows)`, `setColumns(columns)`, `setTheme(theme)` or
-`setWindow(window | undefined)`. `replaceOptions(options)` replaces the full
-configuration, resetting omitted options to defaults. Use `invalidate()` after
-external mutations or theme changes; invalidation alone does not request a redraw.
+When the budget cannot fit one row plus chrome, `render()` returns `[]`. Selection
+input pauses, cancel still works, and the selection is kept for when space returns.
 
-### Selection and sorting
+Selection follows `getRowId` through `setRows` reordering and `setFilter`. When the
+selected row disappears, `onRemoved: "neighbor"` (the default) selects the row at
+the old position, while `"clear"` leaves nothing selected until `select(id)` or
+navigation.
 
-`new SelectTable<Row>(options)` takes table options except `window` and
-`showRowSeparators`, plus required `getRowId(row)`, pi-tui `selectTheme` and
-`keybindings`.
-Supply `maxHeight` (a nonnegative safe integer line budget), `maxVisible`
-(a positive safe integer data-row cap), or both. IDs must be unique nonempty strings.
-The line budget always wins over the row cap. Set `fill: true` to keep the rendered
-height exactly `maxHeight` as rows change or filtering narrows results. It defaults
-to `false` and has no effect without `maxHeight`. Unstyled blank lines follow the
-table (including its bottom border), before any position line; they have no row
-context and do not change selection, paging or confirmation. This keeps centred
-overlays from shifting vertically. Zero-width renders and budgets below the
-minimum still return `[]`.
-For nonempty results, the minimum
-budget is one data row, one header line when enabled, two border lines plus a
-header separator when bordered, and one position line if any rows would be hidden.
-Set `showPosition: false` to omit that line and its height reservation when the screen
-shows position elsewhere. It defaults to `true`; `getPosition()` works in either mode.
-Empty results need room for the empty message and the same chrome (no position line).
-Below this minimum, `render()` returns `[]`; selection input is disabled but cancel
-still works. Selection is retained for recovery when the budget grows. These
-height guarantees assume styling callbacks preserve the supplied text, as required
-by the theme contract.
-Pass the `KeybindingsManager` that Pi injects into the `ctx.ui.custom` factory
-as `keybindings`, and build displayed hints from the same manager. pi-table's
-compiled module can resolve its own pi-tui copy, whose module-global bindings do
-not include the user's configuration.
-Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
-`onSelectionChange(row | null)`; they can also be assigned as properties.
-Keyboard confirm fires `onSelect` only when the current selection has the same ID and row
-reference as the selected data row visible in the most recent successful `render()`.
-The initial selection and selection changes from row updates, filtering, `select`
-or navigation must be rendered before confirmation. Replacing a row object, even
-with the same ID, also requires a render; unchanged selections remain confirmable.
-A render with zero width, insufficient height, or a too-narrow notice clears this
-confirmation guard until a later render shows the selected row again. Shrinking
-the line budget below one row disables confirmation immediately, even before
-rendering. `measure()` does not set the confirmation guard. In-place row mutations are not
-detected; replace row objects when updating actionable data.
-Mouse confirmation instead validates the pressed visible row's ID and reference
-against the last-rendered hit map and current data. It can explicitly confirm a
-visible row without first painting that row as selected; the keyboard guard is unchanged.
+Confirmation only accepts rows the user has seen. Keyboard confirm fires `onSelect`
+only if the selected row, matched by ID and object, appeared in the latest successful
+render; a mouse click confirms the visible row it pressed. Replace row objects
+rather than mutating them, since in-place changes are not detected.
 
-`onRemoved: "neighbor" | "clear"` controls selection when `setRows` or `setFilter`
-removes the selected ID. The default, `"neighbor"`, selects the row at the old
-position (or the last row). With `"clear"`, selection becomes `null` and
-`onSelectionChange(null)` fires. It stays cleared across subsequent updates,
-including clearing the filter or repopulating empty results, until `select(id)`
-or nonzero navigation selects a row. Navigation from a cleared selection starts
-at the first filtered row; confirm does nothing until a row is selected.
-Both modes initially select the first row and preserve surviving IDs across
-updates and reordering.
+### Styling
 
-- `setRows(rows)` preserves selection by ID across replacement or reordering.
-- `setFilter(predicate | undefined)` filters the full row set or clears filtering.
-- `updatePresentation({ emptyText?, padding?, border?, showHeader?, expand? })` merges presentation
-  settings without replacing rows, filtering or selection. Omitted settings are retained;
-  explicit `undefined` restores their defaults (`emptyText` defaults to `"No matching rows"`).
-  Scroll offset is retained unless the new row capacity requires adjustment to keep
-  selection visible and the window filled. Invalid sizing throws the same `RangeError`
-  as construction, leaving settings and state unchanged. Request a host redraw afterward.
-- `getSelected(): Row | null` and `select(id)` read/change the selection among filtered rows.
-- `moveBy(delta, { wrap?: boolean }?)` moves by a safe-integer delta through filtered
-  rows, wrapping by default; `{ wrap: false }` clamps at the first/last row.
-- `pageUp()` and `pageDown()` move by the current row capacity, clamping at boundaries.
-  Programmatic navigation works even when unfocused, keeps selection visible, and
-  fires `onSelectionChange` only when selection changes; empty results are a no-op.
-- `getPosition()` returns the one-based filtered `{ position, total }` (position 0 when no row is selected).
-- `setMaxVisible(count)` resizes the positive-integer row cap, preserving selection.
-- `setMaxHeight(lines)` resizes the entire component's line budget, preserving selection
-  and recalculating row capacity and paging after resizing, row updates or filtering.
-  Screens reserve only their own framing/input/hints, not table chrome.
-- `render(width)`, `measure(width)`, `handleInput(data)`, `handleMouse(event)`,
-  `invalidate()`, `setColumns(columns)` and `setTheme(tableTheme, selectTheme?)` support integration.
-- `focused = false` quiets the selection marker and disables keyboard input; a mouse press can request focus.
-- `capturesViewportInput = true` keeps fullscreen page keys with the focused picker
-  rather than scrolling the transcript. Forward this property through custom-screen wrappers.
-- Cell theme context includes `selected` (row selection, even when unfocused) and
-  `focused` (table focus for every row). Plain `Table` omits both. Use these to
-  style selection in every column when cell colors override `selectedText`.
-- `getNavigationState()` exposes `canMoveUp`, `canMoveDown`, `canPageUp`,
-  `canPageDown`, `canConfirm` and `hasMoreRows` for screen-owned hints.
-  `canConfirm` describes keyboard confirmation, including its guard, focus and height;
-  query it after rendering the table to reflect that render. Mouse confirmation targets a visible row explicitly.
+Style through theme callbacks, not pre-coloured data. Callbacks run after layout and
+must be pure, synchronous SGR styling: preserve the supplied text and width, close
+their own attributes, avoid full resets when inheriting a background, and emit no
+cursor or OSC sequences. Terminal controls in cell data are stripped before styling.
 
-`sortRows(rows, columns, { columnId, direction })` returns a stable sorted copy
-using the column's required `compare` callback. Direction is `"ascending"` or
-`"descending"`. Supply the ordered rows with `setRows`; tables never sort automatically.
-
-Types are exported from `@pmbaumgartner/pi-table`, including `TableColumn`, `TableOptions`,
-`CellSpan`, `CellValue`, `TableTheme`, `TableMeasurement`, `TableWindow`, `TableWindowInfo`,
-`SelectTableOptions` and `SelectTableNavigationState`.
-
-## Live theme recipe
-
-Use a live theme accessor, not pre-colored data. Callbacks must be pure,
-synchronous terminal styling: preserve the supplied text and width, style the
-whole supplied segment or run, and close their own attributes. Avoid full SGR resets
-when inheriting a parent background.
+Read the host theme at call time, so a theme change only needs `invalidate()`:
 
 ```ts
 import type { Theme } from "@earendil-works/pi-coding-agent";
@@ -375,57 +259,119 @@ export function taskTheme(current: () => Theme): TableTheme<Task> {
 // Pass theme: taskTheme(() => ctx.ui.theme) when constructing your table.
 ```
 
-Keep labels readable without color. Forward host invalidation to the component;
-row setters already invalidate data, so there is no need to reinstall the theme
-on every update.
+`SelectTable` adds `selected` (kept while unfocused) and `focused` to the cell context.
+Use them to mark the selected row when cell colours would override `selectedText`.
+Keep labels readable without colour.
 
-For a tool-result integration, see [the opt-in recipe](docs/tool-result.md).
+### Spans
 
-### Inline semantic styling
+A cell accessor can return a readonly `CellSpan[]` of `{ text, token? }` instead of a
+scalar. Layout treats the spans as one plain string, never splitting graphemes, then
+calls `theme.span(text, token, context)` for each run of output. Unstyled text,
+padding and ellipsis arrive with `token === undefined`. For these cells `span`
+replaces `cell`; without `span`, they fall back to `cell`. Tokens are your own
+names, not colours.
 
-Return readonly span arrays to combine semantic prefixes and search matches without
-pre-colored data. A cell whose accessor returns spans is a _rich cell_. After layout,
-its output is cut into _runs_: stretches of one physical line that share a token
-(a run may join several spans, or be generated padding). `theme.span(text, token, context)`
-styles every nonempty run, including unstyled text and generated padding/ellipsis
-(`token === undefined`). It bypasses `theme.cell` for rich cells; without `span`, rich cells fall back to
-whole-cell `cell` styling. Scalar cells keep their existing `cell` behavior.
-Selection/focus context is also available to `span` in `SelectTable`; the callback
-chooses selection-versus-match precedence and unknown-token fallbacks.
-
-Layout uses the concatenated normalized plain text, not individually laid-out
-spans; graphemes stay intact across token boundaries. Generated content has no
-token. Sorting remains comparator-only: compare underlying semantic fields, not
-span arrays. Filtering and the choice of matching policy belong to the screen.
-
-For literal substring highlighting, use the pure helper next to your span theme hook:
+`matchSpans` builds spans for literal search highlighting, case-insensitive by default:
 
 ```ts
 import { matchSpans } from "@pmbaumgartner/pi-table";
 
-// In a column accessor; theme.span resolves the "match" token:
-const titleSpans = matchSpans("Build build", "BUILD");
+matchSpans("Build build", "BUILD");
 // [{ text: "Build", token: "match" }, { text: " " }, { text: "build", token: "match" }]
 ```
 
-`matchSpans(text, query, options?: MatchSpansOptions): CellSpan[]` marks all
-occurrences, including overlaps. Options are `token` (default `"match"`) and
-`caseSensitive` (default `false`). Matching expands to whole graphemes and
-coalesces touching highlighted runs; concatenating span texts reproduces the input
-exactly. Empty or unmatched queries return one plain span (also for empty text).
+Filtering and the matching policy belong to your screen, and sorting uses comparators
+over semantic fields, not span arrays. When the query changes, recompute spans,
+invalidate and request a redraw.
 
-Case-insensitivity uses locale-independent JavaScript lowercasing per grapheme,
-with mapped offsets even when lengths change (such as `İ` → `i\u0307`). It is not
-full Unicode case folding: `ß` does not match `ss`, and context-sensitive casing
-across graphemes (such as Greek final sigma) is not applied. No canonical Unicode,
-whitespace, or terminal-control normalization is performed by the helper: pass
-literal source text, not padded/styled output. Rendering still normalizes spans
-normally. Screens needing other matching semantics should supply their own spans.
-Invalidate the table and request a redraw when the query changes.
+## API
 
-Run `pi --extension ./examples/styled-spans.ts`, then `/table-spans`, for a live-theme
-semantic-prefix/search-match example. It invalidates after query edits and forwards
-host theme invalidation without rebuilding colored data. See the
-[styled-span decision](docs/styled-spans.md) for the full contract.
-For development, run `npm run check` (format, lint, types and tests) and
-`npm pack --dry-run` to inspect the package contents.
+### `new Table<Row>(options)`
+
+Cells accept strings, numbers, booleans, `null` or `undefined` (shown empty) and
+`CellSpan[]`. Text wraps by default. Each column (`TableColumn<Row>`) needs a unique
+`id`, a `header` and a pure synchronous `value(row)` accessor.
+
+| Column option          | Default      | Meaning                                                  |
+| ---------------------- | ------------ | -------------------------------------------------------- |
+| `width`                |              | Fixed content width in cells; replaces automatic sizing  |
+| `minWidth`, `maxWidth` | `1`, `10000` | Automatic sizing bounds                                  |
+| `grow`                 | `1`          | Share of surplus width when `expand` is on; `0` opts out |
+| `shrink`               | `true`       | `false` keeps natural width as the minimum               |
+| `align`                | `"left"`     | Or `"center"`, `"right"`                                 |
+| `overflow`             | `"wrap"`     | Or `"ellipsis"`                                          |
+| `priority`             | `0`          | Lower hides first on narrow screens                      |
+| `label`                | `header`     | Name for hidden-column notices and accessibility         |
+| `compare(a, b)`        |              | Comparator for `sortRows`                                |
+
+| Table option        | Default     | Meaning                                                       |
+| ------------------- | ----------- | ------------------------------------------------------------- |
+| `border`            | `"none"`    | Or `"square"`, `"rounded"`, `"ascii"`                         |
+| `showHeader`        | `true`      |                                                               |
+| `showRowSeparators` | `false`     | Rules between rows                                            |
+| `padding`           | `1`         | Gap between unbordered columns; per-side padding with borders |
+| `expand`            | `false`     | Fill the available width                                      |
+| `emptyText`         | `"No rows"` | `""` hides the message                                        |
+| `theme`             |             | `header`, `border`, `cell`, `span` and `emptyText` callbacks  |
+| `window`            |             | `{ offset, maxHeight, keepVisible? }`                         |
+
+Methods:
+
+- `render(width)` renders at an integer width from 0 to 10,000.
+- `measure(width)` and `getWindow(width)` query layout without calling styling callbacks.
+- `setRows`, `setColumns`, `setTheme` and `setWindow(window | undefined)` update one setting.
+- `replaceOptions(options)` replaces the whole configuration, resetting omitted options.
+- `invalidate()` clears caches after external mutations or theme changes. It does
+  not redraw.
+
+Invalid sizes throw `RangeError`; the type docs give exact limits.
+
+### `new SelectTable<Row>(options)`
+
+Takes `Table` options except `window` and `showRowSeparators`, plus:
+
+| Option                                      | Meaning                                                         |
+| ------------------------------------------- | --------------------------------------------------------------- |
+| `getRowId(row)`                             | Required: unique, nonempty string ID                            |
+| `selectTheme`                               | Required: pi-tui `SelectListTheme`, e.g. `getSelectListTheme()` |
+| `keybindings`                               | Required: the `KeybindingsManager` from `ctx.ui.custom`         |
+| `maxHeight`, `maxVisible`                   | At least one is required                                        |
+| `fill`, `showPosition`                      | Default `false` and `true`                                      |
+| `onRemoved`                                 | `"neighbor"` (default) or `"clear"`                             |
+| `onSelect`, `onCancel`, `onSelectionChange` | Optional callbacks, also assignable as properties               |
+
+`emptyText` defaults to `"No matching rows"`. Methods:
+
+- Data: `setRows(rows)`, `setFilter(predicate | undefined)`, `setColumns(columns)`.
+- Selection: `getSelected()`, `select(id)`, `moveBy(delta, { wrap })` (wraps by default),
+  `pageUp()`, `pageDown()` and `getPosition()`, which returns a one-based
+  `{ position, total }`. These work while unfocused, and `onSelectionChange` fires only
+  when the selection changes.
+- Sizing and presentation: `setMaxHeight(lines)`, `setMaxVisible(count)`,
+  `setTheme(tableTheme, selectTheme?)` and `updatePresentation(settings)`, which merges
+  `emptyText`, `padding`, `border`, `showHeader` and `expand`; `undefined` restores a default.
+- Hints: `getNavigationState()` returns `canMoveUp`, `canMoveDown`, `canPageUp`,
+  `canPageDown`, `canConfirm` and `hasMoreRows`. Read it after rendering.
+- Component: `render`, `measure`, `handleInput`, `handleMouse`, `invalidate`, `focused`
+  and `capturesViewportInput`.
+
+### Helpers and types
+
+- `sortRows(rows, columns, { columnId, direction })` returns a stable sorted copy using
+  the column's `compare`, with direction `"ascending"` or `"descending"`. Tables never
+  sort automatically; pass the result to `setRows`.
+- `matchSpans(text, query, { token, caseSensitive })` defaults to token `"match"` and
+  case-insensitive matching.
+
+All option, theme, measurement and window types are exported, including `TableColumn`,
+`TableOptions`, `TableTheme`, `CellSpan`, `CellValue`, `SelectTableOptions` and
+`SelectTableNavigationState`.
+
+## Development
+
+```sh
+npm ci
+npm run check       # format, lint, typecheck and tests
+npm pack --dry-run  # inspect the package contents
+```

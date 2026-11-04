@@ -14,6 +14,7 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
  * graphemes. Concatenating the spans always reproduces text exactly.
  * Case-insensitive matching lowercases each grapheme (not full Unicode case
  * folding). No whitespace or Unicode normalization is performed.
+ * Empty or unmatched queries return one plain span.
  */
 export function matchSpans(
   text: string,

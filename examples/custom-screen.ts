@@ -26,7 +26,14 @@ export function screenTasks(): Task[] {
   }));
 }
 
-/** SelectTable owns selection and filtering; the screen composes Pi input and framing. */
+/**
+ * SelectTable owns selection and filtering; the screen composes Pi input and framing.
+ * Type to filter task names and statuses. Backspace edits, escape clears a nonempty
+ * filter before closing, ctrl+c cancels, and ctrl+s toggles sorting (unless bound to a
+ * selection action). fill: true keeps the centred panel height stable while filtering;
+ * very short terminals show a resize/cancel view instead of an invisible selection.
+ * Mouse events are translated into the table's last-rendered region; outside hits are rejected.
+ */
 export function createTaskPicker(
   tui: Pick<TUI, "requestRender"> & { terminal?: { rows: number } },
   theme: () => Theme,
