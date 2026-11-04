@@ -1,7 +1,6 @@
 # Pi Table
 
 Composable TypeScript tables and single-row pickers for Pi extension UIs.
-Requires Node.js **24** and Pi coding-agent/TUI **1.5.0** or newer. [MIT](LICENSE).
 
 - `Table` is a responsive, content-sized table for widgets, screens and tool results.
 - `SelectTable` is a single-row picker built on `Table`, driven by Pi's keybindings and mouse.
