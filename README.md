@@ -17,17 +17,18 @@ Run `/table-demo` for a live widget (`/table-demo clear` removes it), or
 `/table-screen` for a task picker. These bundled examples also demonstrate sorting,
 live updates and responsive hidden-column notices.
 
-For another extension project, run `npm pack` in this checkout, then install the
-resulting local tarball in that project:
+For an extension project, install the library from npm:
 
 ```sh
-npm install /path/to/pi-table/local-pi-table-0.1.0.tgz
+npm install pi-table
 npm install --save-dev @earendil-works/pi-coding-agent@1.5.0
 ```
 
 Save either complete extension below in that project and load it with
 `npx pi --extension ./widget.ts` or `npx pi --extension ./picker.ts`.
-Library imports register no commands and start no background work.
+This is a library for extension authors, not a standalone Pi extension. Use
+`npm install`, not `pi install`: library imports register no commands and start
+no background work.
 
 ## Widget example
 
@@ -35,7 +36,7 @@ Save as `widget.ts`. Run `/tasks` to mount the table above the editor.
 
 ```ts
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Table } from "@local/pi-table";
+import { Table } from "pi-table";
 
 export default function (pi: ExtensionAPI) {
   pi.registerCommand("tasks", {
@@ -79,7 +80,7 @@ confirm chooses a row, and cancel dismisses the screen.
 
 ```ts
 import { getSelectListTheme, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { SelectTable } from "@local/pi-table";
+import { SelectTable } from "pi-table";
 
 type Task = { id: string; name: string };
 
@@ -340,7 +341,7 @@ updates and reordering.
 using the column's required `compare` callback. Direction is `"ascending"` or
 `"descending"`. Supply the ordered rows with `setRows`; tables never sort automatically.
 
-Types are exported from `@local/pi-table`, including `TableColumn`, `TableOptions`,
+Types are exported from `pi-table`, including `TableColumn`, `TableOptions`,
 `CellSpan`, `CellValue`, `TableTheme`, `TableMeasurement`, `TableWindow`, `TableWindowInfo`,
 `SelectTableOptions` and `SelectTableNavigationState`.
 
@@ -353,7 +354,7 @@ when inheriting a parent background.
 
 ```ts
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { TableTheme } from "@local/pi-table";
+import type { TableTheme } from "pi-table";
 
 type Task = { name: string; status: string };
 
@@ -400,7 +401,7 @@ span arrays. Filtering and the choice of matching policy belong to the screen.
 For literal substring highlighting, use the pure helper next to your span theme hook:
 
 ```ts
-import { matchSpans } from "@local/pi-table";
+import { matchSpans } from "pi-table";
 
 // In a column accessor; theme.span resolves the "match" token:
 const titleSpans = matchSpans("Build build", "BUILD");

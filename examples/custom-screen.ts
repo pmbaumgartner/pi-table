@@ -14,7 +14,7 @@ import {
   type TUI,
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
-import { SelectTable, sortRows } from "@local/pi-table";
+import { SelectTable, sortRows } from "pi-table";
 import { taskColumnDefinitions, taskTheme, type Task } from "./task-table.js";
 
 export function screenTasks(): Task[] {

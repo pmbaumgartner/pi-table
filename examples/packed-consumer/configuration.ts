@@ -1,5 +1,5 @@
 import type { Component } from "@earendil-works/pi-tui";
-import { Table, type TableOptions } from "@local/pi-table";
+import { Table, type TableOptions } from "pi-table";
 
 type Row = { text: string };
 const options: TableOptions<Row> = {

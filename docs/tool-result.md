@@ -15,8 +15,8 @@ pi --no-extensions \
   --extension ./examples/tool-result.ts
 ```
 
-From a consumer project with the local tarball installed in
-`node_modules/@local/pi-table`, the library is already built. The examples need
+From a consumer project with `pi-table` installed in
+`node_modules/pi-table`, the library is already built. The examples need
 Pi coding-agent/TUI 1.5.0 or newer; install Pi locally if needed, then run from
 the consumer project root:
 
@@ -24,11 +24,11 @@ the consumer project root:
 npm install --save-dev @earendil-works/pi-coding-agent@1.5.0
 npx pi --no-extensions \
   --extension ./node_modules/@earendil-works/pi-coding-agent/examples/extensions/todo.ts \
-  --extension ./node_modules/@local/pi-table/examples/tool-result.ts
+  --extension ./node_modules/pi-table/examples/tool-result.ts
 ```
 
 Use equivalent absolute paths for other installation layouts. The adapter and
-its support files are bundled in the local tarball; `todo.ts` comes from the
+its support files are bundled in the npm package; `todo.ts` comes from the
 separately installed Pi package.
 
 Explicitly loading `todo.ts` supplies the domain operation, not a table tool.
@@ -107,7 +107,7 @@ In non-UI modes full values remain in original tool content/details.
 
 ## Integration contract
 
-`examples/tool-result.ts` imports `Table` from `@local/pi-table`, not source
+`examples/tool-result.ts` imports `Table` from `pi-table`, not source
 internals. It adapts the shipped todo details (`action`, `todos`, optional
 `error`) and validates that shape. If adopting another domain tool, change the
 name and details adapter together. Rendering does no IO and never mutates domain rows.

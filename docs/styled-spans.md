@@ -67,7 +67,7 @@ const theme: TableTheme<Issue> = {
 ### Literal match helper
 
 ```ts
-import { matchSpans, type MatchSpansOptions } from "@local/pi-table";
+import { matchSpans, type MatchSpansOptions } from "pi-table";
 
 const options: MatchSpansOptions = { token: "match", caseSensitive: false };
 const spans = matchSpans("Build build", "BUILD", options);

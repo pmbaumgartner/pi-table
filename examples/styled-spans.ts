@@ -1,6 +1,6 @@
 import { rawKeyHint, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
 import { Input, truncateToWidth } from "@earendil-works/pi-tui";
-import { Table, matchSpans, type CellSpan, type TableTheme } from "@local/pi-table";
+import { Table, matchSpans, type CellSpan, type TableTheme } from "pi-table";
 
 type Issue = { title: string; working: boolean };
 

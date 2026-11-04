@@ -1,4 +1,4 @@
-import { SelectTable, type SelectTableOptions } from "@local/pi-table";
+import { SelectTable, type SelectTableOptions } from "pi-table";
 
 // Public options compose normally while requiring at least one sizing budget.
 declare const common: Omit<SelectTableOptions<string>, "maxVisible" | "maxHeight">;
