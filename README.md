@@ -382,6 +382,11 @@ npm pack --dry-run  # inspect the package contents
 npm run media       # regenerate media/ screenshots; needs `brew install vhs`
 ```
 
+To release, run `npm version patch` (or `minor`), which commits and tags the new
+version, then `git push --follow-tags`. The tag starts `.github/workflows/publish.yml`,
+which runs the checks and publishes to npm through trusted publishing, so no npm
+token or local `npm publish` is needed.
+
 The `media/*.tape` scripts run Pi through `media/pi.sh` with a throwaway, offline
 agent directory seeded from `media/pi-agent/`, so they never use your credentials,
 settings or sessions. The tool-result shot replays a recorded session instead of
