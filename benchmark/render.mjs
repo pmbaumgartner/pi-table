@@ -1,5 +1,5 @@
 // Run after npm run build: node benchmark/render.mjs
-import { Table } from "pi-table";
+import { Table } from "@pmbaumgartner/pi-table";
 import { performance } from "node:perf_hooks";
 import os from "node:os";
 import { readFileSync } from "node:fs";

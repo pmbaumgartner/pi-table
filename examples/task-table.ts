@@ -1,7 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import type { TableColumn, TableTheme } from "pi-table";
-import { Table } from "pi-table";
+import type { TableColumn, TableTheme } from "@pmbaumgartner/pi-table";
+import { Table } from "@pmbaumgartner/pi-table";
 
 export type Task = { id: string; name: string; status: string; seconds: number };
 

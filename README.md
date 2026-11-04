@@ -20,7 +20,7 @@ live updates and responsive hidden-column notices.
 For an extension project, install the library from npm:
 
 ```sh
-npm install pi-table
+npm install @pmbaumgartner/pi-table
 npm install --save-dev @earendil-works/pi-coding-agent@1.5.0
 ```
 
@@ -36,7 +36,7 @@ Save as `widget.ts`. Run `/tasks` to mount the table above the editor.
 
 ```ts
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Table } from "pi-table";
+import { Table } from "@pmbaumgartner/pi-table";
 
 export default function (pi: ExtensionAPI) {
   pi.registerCommand("tasks", {
@@ -80,7 +80,7 @@ confirm chooses a row, and cancel dismisses the screen.
 
 ```ts
 import { getSelectListTheme, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { SelectTable } from "pi-table";
+import { SelectTable } from "@pmbaumgartner/pi-table";
 
 type Task = { id: string; name: string };
 
@@ -341,7 +341,7 @@ updates and reordering.
 using the column's required `compare` callback. Direction is `"ascending"` or
 `"descending"`. Supply the ordered rows with `setRows`; tables never sort automatically.
 
-Types are exported from `pi-table`, including `TableColumn`, `TableOptions`,
+Types are exported from `@pmbaumgartner/pi-table`, including `TableColumn`, `TableOptions`,
 `CellSpan`, `CellValue`, `TableTheme`, `TableMeasurement`, `TableWindow`, `TableWindowInfo`,
 `SelectTableOptions` and `SelectTableNavigationState`.
 
@@ -354,7 +354,7 @@ when inheriting a parent background.
 
 ```ts
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { TableTheme } from "pi-table";
+import type { TableTheme } from "@pmbaumgartner/pi-table";
 
 type Task = { name: string; status: string };
 
@@ -401,7 +401,7 @@ span arrays. Filtering and the choice of matching policy belong to the screen.
 For literal substring highlighting, use the pure helper next to your span theme hook:
 
 ```ts
-import { matchSpans } from "pi-table";
+import { matchSpans } from "@pmbaumgartner/pi-table";
 
 // In a column accessor; theme.span resolves the "match" token:
 const titleSpans = matchSpans("Build build", "BUILD");

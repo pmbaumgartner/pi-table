@@ -14,7 +14,7 @@ import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-ass
 import { decodeSgr } from "./helpers/sgr.mjs";
 
 const jiti = createJiti(import.meta.url, {
-  alias: { "pi-table": new URL("../dist/index.js", import.meta.url).pathname },
+  alias: { "@pmbaumgartner/pi-table": new URL("../dist/index.js", import.meta.url).pathname },
 });
 const { default: packedExample } = await jiti.import(
   "../examples/packed-consumer/updating-table.ts",

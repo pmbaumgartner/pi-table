@@ -1,4 +1,4 @@
-import type { CellSpan, CellValue, TableColumn, TableTheme } from "pi-table";
+import type { CellSpan, CellValue, TableColumn, TableTheme } from "@pmbaumgartner/pi-table";
 
 const spans: readonly CellSpan[] = Object.freeze([
   { text: "working · ", token: "working" },

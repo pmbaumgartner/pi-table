@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Table, type TableColumn } from "pi-table";
+import { Table, type TableColumn } from "@pmbaumgartner/pi-table";
 
 interface Row {
   step: number;

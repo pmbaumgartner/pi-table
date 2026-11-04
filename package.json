@@ -1,5 +1,5 @@
 {
-  "name": "pi-table",
+  "name": "@pmbaumgartner/pi-table",
   "version": "0.1.0",
   "description": "Composable TypeScript table and row-picker library for Pi extension UIs.",
   "license": "MIT",

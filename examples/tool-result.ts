@@ -5,7 +5,7 @@ import {
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
-import { Table, type TableColumn } from "pi-table";
+import { Table, type TableColumn } from "@pmbaumgartner/pi-table";
 
 // Adapter for the installed Pi examples/extensions/todo.ts list result contract.
 // No tool execution, result rewriting, or automatic library registration.
