@@ -6,11 +6,11 @@ import {
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
-  getKeybindings,
   Input,
   matchesKey,
   truncateToWidth,
   visibleWidth,
+  type KeybindingsManager,
   type TUI,
 } from "@earendil-works/pi-tui";
 import { SelectTable, sortRows } from "@local/pi-table";
@@ -29,6 +29,8 @@ export function screenTasks(): Task[] {
 export function createTaskPicker(
   tui: Pick<TUI, "requestRender"> & { terminal?: { rows: number } },
   theme: () => Theme,
+  // Pi's injected manager: the user's bindings drive both input and the displayed hints.
+  keybindings: KeybindingsManager,
   done: (task: Task | undefined) => void,
   initialRows: readonly Task[] = screenTasks(),
 ) {
@@ -53,6 +55,7 @@ export function createTaskPicker(
     maxVisible: 5,
     fill: true,
     getRowId: row => row.id,
+    keybindings,
     theme: taskTheme(theme),
     // Resolve the host's current theme, including after theme replacement/invalidation.
     selectTheme: {
@@ -75,7 +78,7 @@ export function createTaskPicker(
     "tui.select.cancel",
   ] as const;
   const canSort = () =>
-    rows.length > 1 && !selectActions.some(action => getKeybindings().matches("\x13", action));
+    rows.length > 1 && !selectActions.some(action => keybindings.matches("\x13", action));
   const applyFilter = () => {
     const query = input.getValue().trim().toLocaleLowerCase();
     table.setFilter(
@@ -109,7 +112,7 @@ export function createTaskPicker(
       if (width <= 0) return [];
       const contentWidth = Math.max(0, width - 1);
       if ((tui.terminal?.rows ?? 20) < 14) {
-        const keys = getKeybindings().getKeys("tui.select.cancel");
+        const keys = keybindings.getKeys("tui.select.cancel");
         return [
           truncateToWidth(" Task picker · enlarge terminal", width),
           truncateToWidth(" " + rawKeyHint(keys.join("/"), "cancel"), width),
@@ -154,14 +157,14 @@ export function createTaskPicker(
       const state = table.getNavigationState();
       const controls: { text: string; priority: number }[] = [];
       const hint = (action: (typeof selectActions)[number], label: string, priority: number) => {
-        const keys = getKeybindings().getKeys(action);
+        const keys = keybindings.getKeys(action);
         if (keys.length) controls.push({ text: rawKeyHint(keys.join("/"), label), priority });
       };
       if (table.focused && !closed) {
         if (state.canMoveUp || state.canMoveDown) {
           const keys = [
-            ...getKeybindings().getKeys("tui.select.up"),
-            ...getKeybindings().getKeys("tui.select.down"),
+            ...keybindings.getKeys("tui.select.up"),
+            ...keybindings.getKeys("tui.select.down"),
           ];
           if (keys.length)
             controls.push({
@@ -171,9 +174,9 @@ export function createTaskPicker(
         }
         if (canSort()) controls.push({ text: rawKeyHint("ctrl+s", "sort"), priority: 0 });
         if (state.canConfirm) hint("tui.select.confirm", "select", 3);
-        if (input.getValue() && getKeybindings().matches("\x1b", "tui.select.cancel")) {
+        if (input.getValue() && keybindings.matches("\x1b", "tui.select.cancel")) {
           controls.push({ text: rawKeyHint("escape", "clear"), priority: 1 });
-          const cancelKeys = getKeybindings()
+          const cancelKeys = keybindings
             .getKeys("tui.select.cancel")
             .filter(key => key !== "escape");
           if (cancelKeys.length)
@@ -198,14 +201,13 @@ export function createTaskPicker(
     },
     handleInput(data: string) {
       if (closed || !table.focused) return;
-      const kb = getKeybindings();
       if ((tui.terminal?.rows ?? 20) < 14) {
-        if (kb.matches(data, "tui.select.cancel")) finish(undefined);
+        if (keybindings.matches(data, "tui.select.cancel")) finish(undefined);
         return;
       }
-      if (selectActions.some(action => kb.matches(data, action))) {
+      if (selectActions.some(action => keybindings.matches(data, action))) {
         if (
-          kb.matches(data, "tui.select.cancel") &&
+          keybindings.matches(data, "tui.select.cancel") &&
           matchesKey(data, "escape") &&
           input.getValue()
         ) {
@@ -238,7 +240,8 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         return;
       }
       const chosen = await ctx.ui.custom<Task | undefined>(
-        (tui, _theme, _bindings, done) => createTaskPicker(tui, () => ctx.ui.theme, done),
+        (tui, _theme, keybindings, done) =>
+          createTaskPicker(tui, () => ctx.ui.theme, keybindings, done),
         {
           overlay: true,
           overlayOptions: {

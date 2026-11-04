@@ -235,7 +235,8 @@ external mutations or theme changes; invalidation alone does not request a redra
 ### Selection and sorting
 
 `new SelectTable<Row>(options)` takes table options except `window` and
-`showRowSeparators`, plus required `getRowId(row)` and pi-tui `selectTheme`.
+`showRowSeparators`, plus required `getRowId(row)`, pi-tui `selectTheme` and
+`keybindings`.
 Supply `maxHeight` (a nonnegative safe integer line budget), `maxVisible`
 (a positive safe integer data-row cap), or both. IDs must be unique nonempty strings.
 The line budget always wins over the row cap. Set `fill: true` to keep the rendered
@@ -255,9 +256,10 @@ Below this minimum, `render()` returns `[]`; selection input is disabled but can
 still works. Selection is retained for recovery when the budget grows. These
 height guarantees assume styling callbacks preserve the supplied text, as required
 by the theme contract.
-Pass optional `keybindings: KeybindingsManager` from the host's
-`ctx.ui.custom` callback to use its active bindings, including in symlinked installs.
-When omitted, `handleInput` uses pi-tui's module-global bindings.
+Pass the `KeybindingsManager` that Pi injects into the `ctx.ui.custom` factory
+as `keybindings`, and build displayed hints from the same manager. pi-table's
+compiled module can resolve its own pi-tui copy, whose module-global bindings do
+not include the user's configuration.
 Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 `onSelectionChange(row | null)`; they can also be assigned as properties.
 Confirm fires `onSelect` only when the current selection has the same ID and row

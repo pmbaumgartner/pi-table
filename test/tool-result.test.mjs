@@ -104,6 +104,43 @@ test("registered renderer uses host expansion hints independently of module bind
   assert.match(plain(component), /ctrl\+e to expand/);
 });
 
+test("registered renderer updates its previous row component through toggles, results and themes", () => {
+  let resolve;
+  extension({
+    registerToolRenderer: fn => {
+      resolve = fn;
+    },
+  });
+  const renderer = resolve("todo", () => undefined);
+  const render = (result, expanded, lastComponent, activeTheme = theme) =>
+    renderer.renderResult(result, { expanded, isPartial: false }, activeTheme, {
+      args: { action: "list" },
+      isError: false,
+      keyHint,
+      lastComponent,
+    });
+  const result = { details, content: [] };
+  const first = render(result, false);
+  const toggled = render(result, true, first);
+  assert.equal(toggled, first);
+  assert.equal(plain(toggled), plain(view(details, true)));
+  assert.equal(plain(render(result, false, toggled)), plain(view(details)));
+  const next = { details: { action: "list", todos: todos.slice(0, 1) }, content: [] };
+  assert.equal(plain(render(next, true, toggled)), plain(view(next.details, true)));
+  const colored = color => ({
+    style: theme.style,
+    fg: (_token, text) => `${color}${text}\x1b[39m`,
+  });
+  render(result, true, toggled, colored("\x1b[31m")).render(80);
+  const restyled = render(result, true, toggled, colored("\x1b[32m")).render(80);
+  assert.ok(
+    restyled.every(line => !line.includes("\x1b[31m")),
+    "cached cells take the new theme",
+  );
+  const foreign = { render: () => ["foreign"], invalidate() {} };
+  assert.notEqual(render(result, false, foreign), foreign);
+});
+
 test("short and empty results have no false omission or shortening notices in either mode", () => {
   for (const expanded of [false, true]) {
     const small = view(

@@ -1,5 +1,4 @@
 import {
-  getKeybindings,
   getSelectPageIndex,
   truncateToWidth,
   type Component,
@@ -24,8 +23,8 @@ export type SelectTableOptions<Row> = Omit<TableOptions<Row>, "window" | "showRo
   /** Stable, unique, nonempty IDs. Order and IDs are snapshotted; row references are retained. */
   getRowId: (row: Row) => string;
   selectTheme: SelectListTheme;
-  /** Host bindings take precedence over the module-global manager when supplied. */
-  keybindings?: KeybindingsManager;
+  /** The manager injected by ctx.ui.custom(), so input follows the user's configured bindings. */
+  keybindings: KeybindingsManager;
   /** Confirm only the same ID and row reference shown selected in the last successful render. */
   onSelect?: (row: Row) => void;
   onCancel?: () => void;
@@ -306,7 +305,7 @@ export class SelectTable<Row> implements Component {
 
   handleInput = (data: string): void => {
     if (!this.focused) return;
-    const kb = this.options.keybindings ?? getKeybindings();
+    const kb = this.options.keybindings;
     if (this.rowCapacity() === 0) {
       if (kb.matches(data, "tui.select.cancel")) this.onCancel?.();
       return;

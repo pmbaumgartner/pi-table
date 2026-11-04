@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
-import { TUI_KEYBINDINGS, getKeybindings, stripTerminalSequences } from "@earendil-works/pi-tui";
+import {
+  CURSOR_MARKER,
+  KeybindingsManager,
+  TUI_KEYBINDINGS,
+  stripTerminalSequences,
+} from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
 import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 import { decodeSgr } from "./helpers/sgr.mjs";
-import { installTestKeybindings } from "./helpers/select-fixtures.mjs";
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@local/pi-table": new URL("../dist/index.js", import.meta.url).pathname },
@@ -26,7 +30,9 @@ const { taskTheme, createTaskTable, taskTableView } = await jiti.import(
 const plainTheme = { style: text => text, fg: (_color, text) => text };
 
 test("semantic-span example recomputes source matches and resolves replaced live themes", async () => {
+  initTheme("dark", false);
   const { default: spansExample } = await jiti.import("../examples/styled-spans.ts");
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": "ctrl+x" });
   let command;
   let component;
   let redraws = 0;
@@ -38,7 +44,7 @@ test("semantic-span example recomputes source matches and resolves replaced live
     },
     custom: (factory, options) => {
       assert.deepEqual(options.blocked, { kind: "question", message: "Highlight issue titles" });
-      component = factory({ requestRender: () => redraws++ }, plainTheme, {}, () => {
+      component = factory({ requestRender: () => redraws++ }, plainTheme, keys, () => {
         closed = true;
       });
     },
@@ -49,6 +55,9 @@ test("semantic-span example recomputes source matches and resolves replaced live
     },
   });
   await command.handler("", { mode: "tui", ui });
+  component.focused = true; // As Pi does on mount; the Input then marks the IME cursor.
+  assert.ok(component.render(80)[0].includes(CURSOR_MARKER));
+  assert.match(stripTerminalSequences(component.render(80).at(-1)), /^ctrl\+x close · /);
   component.handleInput("semantic");
   let lines = component.render(80);
   assert.ok(lines.some(line => line.includes("\x1b[31msemantic\x1b[39m")));
@@ -61,6 +70,8 @@ test("semantic-span example recomputes source matches and resolves replaced live
   lines = component.render(80);
   assert.ok(lines.some(line => line.includes("\x1b[32msemantic\x1b[39m")));
   component.handleInput("\x1b");
+  assert.equal(closed, false, "the rebound default cancel key does not close");
+  component.handleInput("\x18");
   assert.equal(closed, true);
 });
 const text = component => component.render(80).map(stripTerminalSequences).join("\n");
@@ -386,17 +397,21 @@ test("packed widget uses replaced Pi host themes on invalidation and row updates
   assert.equal(redraws, 2);
 });
 
-function initPickerHost(t, overrides = {}) {
+function initPickerHost() {
   initTheme("dark", false);
-  installTestKeybindings(t, TUI_KEYBINDINGS, overrides);
 }
 
-function pickerFixture(rows = screenTasks(), terminal = { rows: 20 }) {
+function pickerFixture(
+  rows = screenTasks(),
+  terminal = { rows: 20 },
+  keys = new KeybindingsManager(TUI_KEYBINDINGS),
+) {
   const results = [];
   let redraws = 0;
   const picker = createTaskPicker(
     { requestRender: () => redraws++, terminal },
     () => plainTheme,
+    keys,
     row => results.push(row),
     rows,
   );
@@ -404,8 +419,8 @@ function pickerFixture(rows = screenTasks(), terminal = { rows: 20 }) {
   return { picker, results, output, redraws: () => redraws };
 }
 
-test("picker keeps status adjacent at normal and wide terminal widths", t => {
-  initPickerHost(t);
+test("picker keeps status adjacent at normal and wide terminal widths", () => {
+  initPickerHost();
   const { picker } = pickerFixture();
   for (const width of [80, 84, 200]) {
     const lines = picker.render(width).map(stripTerminalSequences);
@@ -414,13 +429,14 @@ test("picker keeps status adjacent at normal and wide terminal widths", t => {
   }
 });
 
-test("picker uses globally configured keys and matching hints without stealing sorting conflicts", t => {
-  initPickerHost(t, {
+test("picker uses injected keys and matching hints without stealing sorting conflicts", () => {
+  initPickerHost();
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
     "tui.select.down": "ctrl+s",
     "tui.select.confirm": "ctrl+y",
     "tui.select.cancel": ["ctrl+x", "ctrl+c"],
   });
-  const { picker, output, results } = pickerFixture();
+  const { picker, output, results } = pickerFixture(screenTasks(), { rows: 20 }, keys);
   assert.match(output(), /ctrl\+x\/ctrl\+c cancel/);
   assert.match(output(), /ctrl\+y select/);
   assert.match(output(), /ctrl\+s navigate/);
@@ -433,15 +449,19 @@ test("picker uses globally configured keys and matching hints without stealing s
   assert.deepEqual(results, [screenTasks()[1]]);
 });
 
-test("picker omits hints for unbound actions and singleton navigation", t => {
-  initPickerHost(t, { "tui.select.confirm": [], "tui.select.cancel": [] });
-  const { output } = pickerFixture(screenTasks().slice(0, 1));
+test("picker omits hints for unbound actions and singleton navigation", () => {
+  initPickerHost();
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.confirm": [],
+    "tui.select.cancel": [],
+  });
+  const { output } = pickerFixture(screenTasks().slice(0, 1), { rows: 20 }, keys);
   assert.equal(output().split("\n").at(-3).trim(), "");
 });
 
-test("picker preserves task identity through sorting, refresh and width-only resizing", t => {
+test("picker preserves task identity through sorting, refresh and width-only resizing", () => {
   const rows = screenTasks();
-  initPickerHost(t);
+  initPickerHost();
   const { picker, results, output, redraws } = pickerFixture(rows);
   picker.handleInput("\x1b[B");
   picker.handleInput("\x13");
@@ -460,8 +480,8 @@ test("picker preserves task identity through sorting, refresh and width-only res
   assert.ok(redraws() >= 3);
 });
 
-test("picker delegates focus and navigation and closes only once on cancellation or disposal", t => {
-  initPickerHost(t);
+test("picker delegates focus and navigation and closes only once on cancellation or disposal", () => {
+  initPickerHost();
   const { picker, results, output } = pickerFixture();
   assert.equal(picker.capturesViewportInput, true);
   picker.focused = false;
@@ -485,8 +505,8 @@ test("picker delegates focus and navigation and closes only once on cancellation
   assert.deepEqual(disposed.results, []);
 });
 
-test("picker renders single-line tasks, statuses, and empty state with usable cancellation", t => {
-  initPickerHost(t);
+test("picker renders single-line tasks, statuses, and empty state with usable cancellation", () => {
+  initPickerHost();
   const { picker, output, results } = pickerFixture();
   assert.ok(screenTasks().every(row => !row.name.includes("\n")));
   assert.match(output(), /Running/);
@@ -502,8 +522,8 @@ test("picker renders single-line tasks, statuses, and empty state with usable ca
   assert.deepEqual(results, [undefined]);
 });
 
-test("picker filters typed text, edits it, and retains matching selection through refresh and sort", t => {
-  initPickerHost(t);
+test("picker filters typed text, edits it, and retains matching selection through refresh and sort", () => {
+  initPickerHost();
   const { picker, output, results } = pickerFixture();
   picker.handleInput("\x1b[B"); // Task 02 is still a match for 0.
   picker.handleInput("0");
@@ -532,9 +552,9 @@ test("picker filters typed text, edits it, and retains matching selection throug
   assert.deepEqual(results, [undefined]);
 });
 
-test("picker frames 80/60-column and short screens, shedding optional hints first", t => {
+test("picker frames 80/60-column and short screens, shedding optional hints first", () => {
   const terminal = { rows: 20 };
-  initPickerHost(t);
+  initPickerHost();
   const { picker, output, results } = pickerFixture(screenTasks(), terminal);
   for (const height of [20, 16, 14, 20]) {
     terminal.rows = height;
@@ -567,8 +587,8 @@ test("picker frames 80/60-column and short screens, shedding optional hints firs
   assert.deepEqual(results, [undefined]);
 });
 
-test("picker command distinguishes chosen task from cancellation and reopens fresh", async t => {
-  initPickerHost(t);
+test("picker command distinguishes chosen task from cancellation and reopens fresh", async () => {
+  initPickerHost();
   const open = registration(screenExample).commands.get("table-screen");
   let component;
   let completions = 0;
@@ -580,7 +600,8 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
       notify: message => notifications.push(message),
       custom: factory =>
         new Promise(resolve => {
-          component = factory({ requestRender() {} }, plainTheme, getKeybindings(), result => {
+          const keys = new KeybindingsManager(TUI_KEYBINDINGS);
+          component = factory({ requestRender() {} }, plainTheme, keys, result => {
             completions++;
             component.dispose();
             resolve(result);
@@ -603,9 +624,9 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
   assert.deepEqual(notifications, ["Chose Task 02"]);
 });
 
-test("picker responsive minima include its selection gutter", t => {
+test("picker responsive minima include its selection gutter", () => {
   const terminal = { rows: 20 };
-  initPickerHost(t);
+  initPickerHost();
   const { picker } = pickerFixture(screenTasks(), terminal);
   for (const width of [24, 23, 22, 18, 17, 18, 23]) {
     for (const height of [14, 16, 20]) {

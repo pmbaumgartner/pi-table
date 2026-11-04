@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  getKeybindings,
   KeybindingsManager,
   TUI_KEYBINDINGS,
   TuiAltScreen,
@@ -10,7 +9,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { SelectTable, sortRows } from "../dist/index.js";
 import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
-import { installTestKeybindings, makePlainSelectTheme } from "./helpers/select-fixtures.mjs";
+import { makePlainSelectTheme } from "./helpers/select-fixtures.mjs";
 
 const theme = makePlainSelectTheme();
 const navigationBindings = {
@@ -37,6 +36,7 @@ const make = (options = {}) =>
     getRowId: row => row.id,
     maxVisible: 3,
     selectTheme: makePlainSelectTheme(),
+    keybindings: new KeybindingsManager(TUI_KEYBINDINGS),
     ...options,
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
@@ -635,12 +635,12 @@ test("renders without a visible selected row disarm confirmation until visible a
   }
 });
 
-test("wrap, page, synchronous confirm/cancel and navigation state use configured bindings", t => {
-  installTestKeybindings(t, TUI_KEYBINDINGS, navigationBindings);
+test("wrap, page, synchronous confirm/cancel and navigation state use injected bindings", () => {
   const changes = [],
     chosen = [];
   let cancelled = 0;
   const picker = make({
+    keybindings: new KeybindingsManager(TUI_KEYBINDINGS, navigationBindings),
     onSelectionChange: row => changes.push(row),
     onSelect: row => chosen.push(row),
     onCancel: () => cancelled++,
@@ -685,42 +685,6 @@ test("wrap, page, synchronous confirm/cancel and navigation state use configured
   assert.equal(picker.getNavigationState().canConfirm, false);
   assert.match(plain(picker).join("\n"), /•.*dddd/);
   assert.deepEqual(changes, [rows[6], rows[0], rows[3], rows[6], rows[3]]);
-});
-
-test("injected bindings replace defaults without changing the global manager", () => {
-  const global = getKeybindings();
-  const keys = new KeybindingsManager(TUI_KEYBINDINGS, navigationBindings);
-  const chosen = [];
-  let cancelled = 0;
-  const picker = make({
-    keybindings: keys,
-    onSelect: row => chosen.push(row),
-    onCancel: () => cancelled++,
-  });
-  for (const key of ["\x1b[A", "\x1b[B", "\x1b[5~", "\x1b[6~", "\r", "\x1b"]) {
-    picker.handleInput(key);
-    assert.equal(picker.getSelected(), rows[0]);
-  }
-  assert.deepEqual(chosen, []);
-  assert.equal(cancelled, 0);
-  for (const [key, index] of [
-    ["u", 6],
-    ["d", 0],
-    ["f", 3],
-    ["b", 0],
-  ]) {
-    picker.handleInput(key);
-    assert.equal(picker.getSelected(), rows[index]);
-  }
-  plain(picker);
-  picker.handleInput("y");
-  picker.handleInput("x");
-  assert.deepEqual(chosen, [rows[0]]);
-  assert.equal(cancelled, 1);
-  assert.equal(getKeybindings(), global);
-  const fallback = make();
-  fallback.handleInput("\x1b[B");
-  assert.equal(fallback.getSelected(), rows[1]);
 });
 
 test("fullscreen page keys reach the focused picker instead of the transcript", t => {

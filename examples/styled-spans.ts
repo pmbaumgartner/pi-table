@@ -1,5 +1,5 @@
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { Input, matchesKey } from "@earendil-works/pi-tui";
+import { rawKeyHint, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
+import { Input, truncateToWidth } from "@earendil-works/pi-tui";
 import { Table, matchSpans, type CellSpan, type TableTheme } from "@local/pi-table";
 
 type Issue = { title: string; working: boolean };
@@ -32,9 +32,8 @@ export default function styledSpansExample(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return;
       await ctx.ui.custom<void>(
-        (tui, _theme, _keys, done) => {
+        (tui, _theme, keybindings, done) => {
           const input = new Input({ prompt: "Highlight: ", placeholder: "type a title fragment" });
-          input.focused = true;
           let query = "";
           const table = new Table<Issue>({
             columns: [
@@ -52,13 +51,21 @@ export default function styledSpansExample(pi: ExtensionAPI): void {
             theme: issueTheme(() => ctx.ui.theme),
           });
           return {
-            render: width => [
-              ...input.render(width),
-              ...table.render(width),
-              "Esc: close · matches ignore case",
-            ],
+            // Pi sets focus on this wrapper; Input needs it to place the IME cursor.
+            get focused() {
+              return input.focused;
+            },
+            set focused(value: boolean) {
+              input.focused = value;
+            },
+            render: width => {
+              const cancelKeys = keybindings.getKeys("tui.select.cancel").join("/");
+              const hint =
+                (cancelKeys ? rawKeyHint(cancelKeys, "close") + " · " : "") + "matches ignore case";
+              return [...input.render(width), ...table.render(width), truncateToWidth(hint, width)];
+            },
             handleInput: data => {
-              if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
+              if (keybindings.matches(data, "tui.select.cancel")) {
                 done();
                 return;
               }

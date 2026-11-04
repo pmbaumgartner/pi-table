@@ -48,7 +48,102 @@ const columns: readonly TableColumn<Todo>[] = [
     overflow: "wrap",
   },
 ];
-/** Pure view: capped collapsed lines, complete wrapped expansion, no mutations or IO. */
+type ViewInput = {
+  d: Details | undefined;
+  expanded: boolean;
+  partial: boolean;
+  failed: boolean;
+  theme: Theme;
+  fallback: string;
+  keyHint: KeybindingHints["keyHint"];
+};
+
+/** Capped collapsed lines and complete wrapped expansion; no mutations or IO. */
+class TodoResultView implements Component {
+  private input!: ViewInput;
+  private readonly table = new Table<Todo>({
+    rows: [],
+    columns,
+    emptyText: "No todos",
+    theme: this.tableTheme(),
+  });
+
+  private tableTheme() {
+    return {
+      header: (text: string) => this.input.theme.style(text, { bold: true }),
+      border: (text: string) => this.input.theme.fg("border", text),
+      cell: (text: string) => this.input.theme.fg("toolOutput", text),
+    };
+  }
+
+  /** Change only what differs, so redraws and expand toggles keep prepared table geometry. */
+  update(next: ViewInput): void {
+    const previous = this.input as ViewInput | undefined;
+    this.input = next;
+    const rows = next.d?.todos ?? [];
+    // Pi passes the same settled details object on redraw; a new result brings new rows.
+    if (rows !== (previous?.d?.todos ?? [])) this.table.setRows(rows);
+    if (next.expanded !== previous?.expanded) {
+      // The budget includes the header; windows never split a wrapped todo.
+      this.table.setWindow(
+        next.expanded ? undefined : { offset: 0, maxHeight: 1 + previewLineLimit },
+      );
+    }
+    if (next.theme !== previous?.theme) this.table.setTheme(this.tableTheme());
+  }
+
+  invalidate(): void {
+    this.table.invalidate();
+  }
+
+  render(available: number): string[] {
+    const { d, expanded, partial, failed, theme, fallback, keyHint } = this.input;
+    const rows = d?.todos ?? [];
+    const resultState = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
+    const summary = `Todos list: ${resultState} · ${rows.length} todos · ${rows.filter(row => row.done).length} done`;
+    const width = Math.min(100, available);
+    if (width <= 0) return [];
+    const line = (text: string) => truncateToWidth(text, width);
+    const more = (count: number, unit: "lines" | "todos") =>
+      line(
+        theme.fg(
+          "muted",
+          `... (${count} more ${unit}, ${keyHint("app.tools.expand", "to expand")})`,
+        ),
+      );
+    const lines = [
+      line(
+        theme.fg(
+          resultState === "Failed" ? "error" : partial ? "warning" : "success",
+          d ? summary : `Todos list: ${resultState} · counts unavailable`,
+        ),
+      ),
+    ];
+    if (failed || d?.error || !d) {
+      const errorLines = new Text(
+        d?.error ?? (fallback || "No structured result yet"),
+        0,
+        0,
+      ).render(width);
+      lines.push(...(expanded ? errorLines : errorLines.slice(0, previewLineLimit)));
+      if (!expanded && errorLines.length > previewLineLimit)
+        lines.push(more(errorLines.length - previewLineLimit, "lines"));
+    }
+    if (d) {
+      lines.push(...this.table.render(width));
+      const { end, total } = this.table.getWindow(width);
+      const hidden = this.table.measure(width).hiddenColumns;
+      const notice = hidden.length
+        ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
+        : undefined;
+      if (notice) lines.push(line(theme.fg("muted", notice)));
+      if (end < total) lines.push(more(total - end, "todos"));
+    }
+    return lines;
+  }
+}
+
+/** Update the row's previous view in place when it is one of ours; otherwise create one. */
 export function todoResultView(
   d: Details | undefined,
   expanded: boolean,
@@ -57,66 +152,11 @@ export function todoResultView(
   theme: Theme,
   fallback: string,
   keyHint: KeybindingHints["keyHint"],
+  previous?: Component,
 ): Component {
-  const rows = d?.todos ?? [];
-  const resultState = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
-  const summary = `Todos list: ${resultState} · ${rows.length} todos · ${rows.filter(row => row.done).length} done`;
-  const table = new Table<Todo>({
-    rows,
-    columns,
-    emptyText: "No todos",
-    // The budget includes the header; windows never split a wrapped todo.
-    ...(expanded ? {} : { window: { offset: 0, maxHeight: 1 + previewLineLimit } }),
-    theme: {
-      header: text => theme.style(text, { bold: true }),
-      border: text => theme.fg("border", text),
-      cell: text => theme.fg("toolOutput", text),
-    },
-  });
-  return {
-    invalidate: () => table.invalidate(),
-    render: available => {
-      const width = Math.min(100, available);
-      if (width <= 0) return [];
-      const line = (text: string) => truncateToWidth(text, width);
-      const more = (count: number, unit: "lines" | "todos") =>
-        line(
-          theme.fg(
-            "muted",
-            `... (${count} more ${unit}, ${keyHint("app.tools.expand", "to expand")})`,
-          ),
-        );
-      const lines = [
-        line(
-          theme.fg(
-            resultState === "Failed" ? "error" : partial ? "warning" : "success",
-            d ? summary : `Todos list: ${resultState} · counts unavailable`,
-          ),
-        ),
-      ];
-      if (failed || d?.error || !d) {
-        const errorLines = new Text(
-          d?.error ?? (fallback || "No structured result yet"),
-          0,
-          0,
-        ).render(width);
-        lines.push(...(expanded ? errorLines : errorLines.slice(0, previewLineLimit)));
-        if (!expanded && errorLines.length > previewLineLimit)
-          lines.push(more(errorLines.length - previewLineLimit, "lines"));
-      }
-      if (d) {
-        lines.push(...table.render(width));
-        const { end, total } = table.getWindow(width);
-        const hidden = table.measure(width).hiddenColumns;
-        const notice = hidden.length
-          ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
-          : undefined;
-        if (notice) lines.push(line(theme.fg("muted", notice)));
-        if (end < total) lines.push(more(total - end, "todos"));
-      }
-      return lines;
-    },
-  };
+  const view = previous instanceof TodoResultView ? previous : new TodoResultView();
+  view.update({ d, expanded, partial, failed, theme, fallback, keyHint });
+  return view;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -155,6 +195,7 @@ export default function (pi: ExtensionAPI) {
             .map(c => c.text)
             .join("\n"),
           (action, label) => context.keyHint(action, label),
+          context.lastComponent,
         );
       },
     };

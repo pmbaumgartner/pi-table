@@ -51,15 +51,11 @@ to follow Pi's configured binding, even when the extension has its own Pi depend
 The count is omitted dataset rows, not physical lines. Small results that fit
 and empty results have no omission/shortening footer.
 
-Set `window` when constructing the table, and read `getWindow()` at the same
+Set the collapsed `window` on the table, and read `getWindow()` at the same
 width used for rendering (the example starts at offset zero):
 
 ```ts
-const table = new Table<Todo>({
-  rows,
-  columns,
-  ...(expanded ? {} : { window: { offset: 0, maxHeight: 1 + previewLineLimit } }),
-});
+table.setWindow(expanded ? undefined : { offset: 0, maxHeight: 1 + previewLineLimit });
 // Inside render(width):
 const lines = table.render(width);
 const { end, total } = table.getWindow(width);
@@ -80,8 +76,8 @@ Here `maxHeight` budgets the **entire table**, including its one-line header;
 summary, hidden-column notice, and omission footer are outside that budget.
 `getWindow()` reports half-open row bounds `{ start, end, total, status }`, not
 line counts. Table sizes columns using all supplied rows, so do not pre-slice
-rows or rendered lines. Expansion omits `window` to show all rows; a retained
-component can instead use `table.setWindow(undefined)`. Re-read the metadata
+rows or rendered lines. Expansion clears the window with `table.setWindow(undefined)`
+to show all rows. Re-read the metadata
 after resizing because wrapping changes how many complete rows fit. See the
 [Table options](../README.md#table-options) for window options.
 
@@ -115,8 +111,11 @@ In non-UI modes full values remain in original tool content/details.
 internals. It adapts the shipped todo details (`action`, `todos`, optional
 `error`) and validates that shape. If adopting another domain tool, change the
 name and details adapter together. Rendering does no IO and never mutates domain rows.
-A new component is built for each partial/final callback, avoiding stale rows
-and error state. Columns declare their priorities and Table selects the visible
+The renderer reuses `context.lastComponent` when it is the adapter's own view and
+updates it in place: a new result replaces the rows, an expansion toggle changes
+only the window, and a new theme refreshes styled cells. Redraws and toggles of a
+settled result therefore keep Table's prepared geometry. Another renderer's
+component is never reused. Columns declare their priorities and Table selects the visible
 subset from their minimum widths at the supplied render width. The extension
 uses `table.measure(width).hiddenColumns` to build its own hidden-header notice;
 the core adds no hidden-column notice. No column replacement is needed when resizing,
@@ -133,4 +132,5 @@ Theme. The Pi host retains its default tool shell and call renderer.
 
 Focused checks in a repository checkout: `node --test test/tool-result.test.mjs`
 (after `npm run build`), or `npm run check`. Tests are not included in the tarball. Tests cover bounded collapse/expansion, resize down/back,
-partial/failure/empty states, theme invalidation, and full wrapped values in expansion.
+partial/failure/empty states, theme invalidation, in-place updates of the previous
+row component, and full wrapped values in expansion.
