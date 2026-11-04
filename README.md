@@ -99,10 +99,6 @@ export default function (pi: ExtensionAPI) {
       if (ctx.mode !== "tui") return;
       const chosen = await ctx.ui.custom<Task | undefined>(
         (tui, _theme, keys, done) => {
-          const tableTheme = {
-            header: (text: string) => ctx.ui.theme.style(text, { bold: true }),
-            border: (text: string) => ctx.ui.theme.fg("border", text),
-          };
           const picker = new SelectTable<Task>({
             columns: [{ id: "name", header: "Task", value: row => row.name }],
             rows: [
@@ -111,7 +107,10 @@ export default function (pi: ExtensionAPI) {
             ],
             getRowId: row => row.id,
             maxHeight: 7,
-            theme: tableTheme,
+            theme: {
+              header: text => ctx.ui.theme.style(text, { bold: true }),
+              border: text => ctx.ui.theme.fg("border", text),
+            },
             selectTheme: getSelectListTheme(),
             keybindings: keys,
             onSelect: row => done(row),
@@ -126,15 +125,12 @@ export default function (pi: ExtensionAPI) {
               picker.focused = value;
             },
             handleMouse: picker.handleMouse,
-            render: width => picker.render(width),
+            render: picker.render,
             handleInput: data => {
               picker.handleInput(data);
               tui.requestRender();
             },
-            invalidate: () => {
-              picker.setTheme(tableTheme, getSelectListTheme());
-              picker.invalidate();
-            },
+            invalidate: picker.invalidate,
           };
         },
         { blocked: { kind: "question", message: "Choose a task" } },
@@ -151,8 +147,8 @@ When you wrap a `SelectTable` in your own component:
   `keybindings`, and build displayed hints from the same manager. pi-table may resolve
   its own pi-tui copy, whose global bindings do not include the user's configuration.
 - Forward `focused` (getter and setter), `capturesViewportInput`, `handleMouse` and
-  `invalidate`. In `invalidate`, reinstall themes with `setTheme` so they follow
-  host theme changes.
+  `invalidate`. Themes that read the host theme at call time, including
+  `getSelectListTheme()`, then follow host theme changes without `setTheme`.
 - Call `tui.requestRender()` after `handleInput`. Return `handleMouse` results
   unchanged; Pi reads their handled, focus and render flags.
 - Mouse input is fullscreen-only; never enable terminal mouse modes yourself. A screen

@@ -66,14 +66,8 @@ export function createTaskPicker(
     getRowId: row => row.id,
     keybindings,
     theme: taskTheme(theme),
-    // Resolve the host's current theme, including after theme replacement/invalidation.
-    selectTheme: {
-      selectedPrefix: text => getSelectListTheme().selectedPrefix(text),
-      selectedText: text => getSelectListTheme().selectedText(text),
-      description: text => getSelectListTheme().description(text),
-      scrollInfo: text => getSelectListTheme().scrollInfo(text),
-      noMatch: text => getSelectListTheme().noMatch(text),
-    },
+    // Pi's select-list callbacks read the active host theme each time they run.
+    selectTheme: getSelectListTheme(),
     onSelect: row => finish(row),
     onCancel: () => finish(undefined),
   });
