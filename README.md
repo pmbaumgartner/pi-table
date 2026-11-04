@@ -7,6 +7,8 @@ Requires Node.js **24** and Pi coding-agent/TUI **1.5.0** or newer. [MIT](LICENS
 - `SelectTable` is a single-row picker built on `Table`, driven by Pi's keybindings and mouse.
 - `sortRows` and `matchSpans` are pure helpers for sorting and search highlighting.
 
+![Filtering, navigating and sorting tasks in the examples/custom-screen.ts picker](media/custom-screen.gif)
+
 ## Install
 
 ```sh
@@ -38,6 +40,8 @@ pi --no-extensions \
 ```
 
 ## Widget
+
+![The examples/widget.ts table above Pi's editor](media/widget.png)
 
 Save as `widget.ts`, load it with `npx pi --extension ./widget.ts`, and run `/tasks`.
 
@@ -268,6 +272,8 @@ padding and ellipsis arrive with `token === undefined`. For these cells `span`
 replaces `cell`; without `span`, they fall back to `cell`. Tokens are your own
 names, not colours.
 
+![Semantic prefixes and highlighted matches in examples/styled-spans.ts](media/styled-spans.png)
+
 `matchSpans` builds spans for literal search highlighting, case-insensitive by default:
 
 ```ts
@@ -370,4 +376,8 @@ All option, theme, measurement and window types are exported, including `TableCo
 npm ci
 npm run check       # format, lint, typecheck and tests
 npm pack --dry-run  # inspect the package contents
+npm run media       # regenerate media/ screenshots; needs `brew install vhs`
 ```
+
+The `media/*.tape` scripts run Pi through `media/pi.sh` with a throwaway, offline
+agent directory, so they never use your credentials or settings.
