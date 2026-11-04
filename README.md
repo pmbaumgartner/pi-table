@@ -7,7 +7,7 @@ Requires Node.js **24** and Pi coding-agent/TUI **1.5.0** or newer. [MIT](LICENS
 - `SelectTable` is a single-row picker built on `Table`, driven by Pi's keybindings and mouse.
 - `sortRows` and `matchSpans` are pure helpers for sorting and search highlighting.
 
-![Filtering, navigating and sorting tasks in the examples/custom-screen.ts picker](media/custom-screen.gif)
+![Searching, switching views and sorting CI jobs in the examples/custom-screen.ts browser](media/custom-screen.gif)
 
 ## Install
 
@@ -25,12 +25,13 @@ Each bundled example is a complete extension. From a checkout, run `npm ci` and
 `npm run build` first. From a project that installed the package, use `npx pi` and
 the copies under `node_modules/@pmbaumgartner/pi-table/examples/`.
 
-| File                        | Try it                                              | Shows                                             |
-| --------------------------- | --------------------------------------------------- | ------------------------------------------------- |
-| `examples/widget.ts`        | `/table-demo`; `/table-demo clear` removes it       | Live-updating widget and responsive column hiding |
-| `examples/custom-screen.ts` | `/table-screen`                                     | Picker with filtering, sorting, mouse and hints   |
-| `examples/styled-spans.ts`  | `/table-spans`                                      | Semantic prefixes and search-match highlighting   |
-| `examples/tool-result.ts`   | Load with Pi's `todo.ts`, then ask Pi to list todos | Collapsed and expanded tool-result table previews |
+| File                        | Try it                                              | Shows                                                 |
+| --------------------------- | --------------------------------------------------- | ----------------------------------------------------- |
+| `examples/widget.ts`        | `/table-demo`; `/table-demo clear` removes it       | Live pipeline widget with progress bars               |
+| `examples/custom-screen.ts` | `/table-screen`                                     | Framed jobs browser: search, views, sorting and mouse |
+| `examples/tool-result.ts`   | Load with Pi's `todo.ts`, then ask Pi to list todos | Collapsed and expanded tool-result table previews     |
+
+Both job examples share their columns, sample data and theme from `examples/jobs.ts`.
 
 ```sh
 pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
@@ -41,7 +42,7 @@ pi --no-extensions \
 
 ## Widget
 
-![The examples/widget.ts table above Pi's editor](media/widget.png)
+![The examples/widget.ts live pipeline above Pi's editor](media/widget.gif)
 
 Save as `widget.ts`, load it with `npx pi --extension ./widget.ts`, and run `/tasks`.
 
@@ -181,6 +182,8 @@ Use `shrink: false` for identity columns such as IDs and filenames. Their natura
 width becomes their minimum, so other columns shrink and hide first. Priority still
 applies to them.
 
+![The jobs browser at 64 columns, with Branch and Started hidden and named in a notice](media/responsive.png)
+
 ### Windows and bounded previews
 
 `window: { offset, maxHeight }` shows only the whole rows that fit in `maxHeight` lines,
@@ -199,7 +202,9 @@ if (end < total) lines.push(truncateToWidth(`... ${total - end} more`, width));
 A wrapped row that does not fit is omitted entirely, so read `getWindow` at the
 render width every time. Its `status` is `"ready"`, `"too-narrow"` or `"blank"`
 (zero width or no columns). To scroll, use `start` as the next `offset`.
-`examples/tool-result.ts` applies this to a collapsible tool-result renderer.
+`examples/tool-result.ts` applies this to a collapsible tool-result renderer:
+
+![A collapsed todo list from examples/tool-result.ts, with a wrapped row and a "3 more" footer](media/tool-result.png)
 
 ### Picker height and selection
 
@@ -270,9 +275,8 @@ scalar. Layout treats the spans as one plain string, never splitting graphemes, 
 calls `theme.span(text, token, context)` for each run of output. Unstyled text,
 padding and ellipsis arrive with `token === undefined`. For these cells `span`
 replaces `cell`; without `span`, they fall back to `cell`. Tokens are your own
-names, not colours.
-
-![Semantic prefixes and highlighted matches in examples/styled-spans.ts](media/styled-spans.png)
+names, not colours. `examples/jobs.ts` uses them for muted stage prefixes, status
+colours, progress bars and search matches.
 
 `matchSpans` builds spans for literal search highlighting, case-insensitive by default:
 
@@ -380,4 +384,6 @@ npm run media       # regenerate media/ screenshots; needs `brew install vhs`
 ```
 
 The `media/*.tape` scripts run Pi through `media/pi.sh` with a throwaway, offline
-agent directory, so they never use your credentials or settings.
+agent directory seeded from `media/pi-agent/`, so they never use your credentials,
+settings or sessions. The tool-result shot replays a recorded session instead of
+calling a model.

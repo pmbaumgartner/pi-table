@@ -7,11 +7,11 @@ import {
   TUI_KEYBINDINGS,
   TuiAltScreen,
   stripTerminalSequences,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { Table } from "../dist/index.js";
-import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
-import { decodeSgr } from "./helpers/sgr.mjs";
+import { assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@pmbaumgartner/pi-table": new URL("../dist/index.js", import.meta.url).pathname },
@@ -19,165 +19,14 @@ const jiti = createJiti(import.meta.url, {
 const { default: packedExample } = await jiti.import(
   "../examples/packed-consumer/updating-table.ts",
 );
-const { default: widgetExample } = await jiti.import("../examples/widget.ts");
-const {
-  default: screenExample,
-  createTaskPicker,
-  screenTasks,
-} = await jiti.import("../examples/custom-screen.ts");
-const { taskTheme, createTaskTable, taskTableView } = await jiti.import(
-  "../examples/task-table.ts",
+const { default: widgetExample, pipelineView } = await jiti.import("../examples/widget.ts");
+const { default: screenExample, createJobBrowser } = await jiti.import(
+  "../examples/custom-screen.ts",
 );
+const { jobColumns, jobTheme, sampleJobs } = await jiti.import("../examples/jobs.ts");
 const plainTheme = { style: text => text, fg: (_color, text) => text };
-
-test("semantic-span example recomputes source matches and resolves replaced live themes", async () => {
-  initTheme("dark", false);
-  const { default: spansExample } = await jiti.import("../examples/styled-spans.ts");
-  const keys = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": "ctrl+x" });
-  let command;
-  let component;
-  let redraws = 0;
-  let closed = false;
-  let color = 31;
-  const ui = {
-    get theme() {
-      return { style: text => text, fg: (_token, text) => `\x1b[${color}m${text}\x1b[39m` };
-    },
-    custom: (factory, options) => {
-      assert.deepEqual(options.blocked, { kind: "question", message: "Highlight issue titles" });
-      component = factory({ requestRender: () => redraws++ }, plainTheme, keys, () => {
-        closed = true;
-      });
-    },
-  };
-  spansExample({
-    registerCommand: (_name, definition) => {
-      command = definition;
-    },
-  });
-  await command.handler("", { mode: "tui", ui });
-  component.focused = true; // As Pi does on mount; the Input then marks the IME cursor.
-  assert.ok(component.render(80)[0].includes(CURSOR_MARKER));
-  assert.match(stripTerminalSequences(component.render(80).at(-1)), /^ctrl\+x close · /);
-  component.handleInput("semantic");
-  let lines = component.render(80);
-  assert.ok(lines.some(line => line.includes("\x1b[31msemantic\x1b[39m")));
-  assert.ok(
-    lines.some(line => stripTerminalSequences(line).includes("working · Build semantic spans")),
-  );
-  assert.equal(redraws, 1);
-  color = 32;
-  component.invalidate();
-  lines = component.render(80);
-  assert.ok(lines.some(line => line.includes("\x1b[32msemantic\x1b[39m")));
-  component.handleInput("\x1b");
-  assert.equal(closed, false, "the rebound default cancel key does not close");
-  component.handleInput("\x18");
-  assert.equal(closed, true);
-});
-const text = component => component.render(80).map(stripTerminalSequences).join("\n");
-
-function checkResponsive(component, primary) {
-  // Cross both boundaries down and back; headers must recover with the rows.
-  for (const width of [
-    200, 80, 60, 23, 22, 21, 20, 19, 18, 17, 16, 15, 9, 7, 0, 15, 16, 17, 20, 21, 22, 200,
-  ]) {
-    const lines = component.render(width);
-    assertLinesWithinWidth(lines, width);
-    const plain = lines.map(stripTerminalSequences).join("\n");
-    if (width >= 8) {
-      assert.match(plain, primary);
-      assert.doesNotMatch(plain, /Needs width \d+/);
-      const header = lines
-        .map(stripTerminalSequences)
-        .find(line => /\bTask\b/.test(line) && !/inspection/.test(line));
-      assert.ok(header);
-      assert.equal(/\bStatus\b/.test(header), width >= 16);
-      assert.equal(/\bTime\b/.test(header), width >= 21);
-    } else if (width === 0) assert.deepEqual(lines, []);
-    else assert.match(plain, /^Need\.\.\./m);
-  }
-}
-
-test("task priorities disclose omitted fields and restore on growth", () => {
-  const view = taskTableView(createTaskTable());
-  for (const [width, hidden] of [
-    [22, []],
-    [21, []],
-    [20, ["Time"]],
-    [16, ["Time"]],
-    [15, ["Status", "Time"]],
-    [16, ["Time"]],
-    [21, []],
-  ]) {
-    const lines = view.render(width).map(stripTerminalSequences);
-    assert.equal(/Running/.test(lines.join("\n")), !hidden.includes("Status"));
-    assert.equal(/0s/.test(lines.join("\n")), !hidden.includes("Time"));
-    assertHiddenNotice(
-      lines,
-      width,
-      hidden.length ? `Hidden: ${hidden.join(" · ")} · widen to show` : "",
-    );
-  }
-});
-
-test("task minimum layouts retain full wrapped names", () => {
-  const table = createTaskTable();
-  table.setRows([
-    { id: "build", name: "Build terminal table\nCheck migration", status: "Running", seconds: 12 },
-  ]);
-  for (const width of [21, 20, 16, 15, 8, 16, 21]) {
-    const lines = table.render(width);
-    assertLinesWithinWidth(lines, width);
-    const output = lines.slice(1).join(" ").replace(/\s+/g, " ");
-    assert.match(output, /Build/);
-    assert.match(output, /Check/);
-  }
-});
-
-test("task view keeps status adjacent at normal and wide terminal widths", () => {
-  const view = taskTableView(createTaskTable());
-  for (const width of [80, 200]) {
-    const lines = view.render(width).map(stripTerminalSequences);
-    assert.match(lines[1], /^Build {3} Running/);
-    assert.deepEqual(lines, view.render(80).map(stripTerminalSequences));
-  }
-  checkResponsive(view, /Build/);
-});
-
-test("responsive view preserves multiline names, compact ellipsis and render caching", () => {
-  let headers = 0;
-  const table = createTaskTable({
-    header: value => {
-      headers++;
-      return value;
-    },
-  });
-  const view = taskTableView(table);
-  table.setRows([
-    {
-      id: "build",
-      name: "Build the terminal table with readable wrapped task information\n第二行",
-      status: "Running late",
-      seconds: 123456,
-    },
-  ]);
-  const wide = view.render(80).map(stripTerminalSequences).join("\n");
-  assert.match(wide, /Runn\.\.\./);
-  assert.match(wide, /1\.\.\./);
-  assert.match(wide, /第二行/);
-  const count = headers;
-  view.render(80);
-  assert.equal(headers, count, "same-width rendering does not reinstall columns");
-  const narrow = view.render(40);
-  assert.ok(narrow.length > view.render(80).length, "primary names wrap at narrow widths");
-  assert.match(narrow.map(stripTerminalSequences).join("\n"), /第二行/);
-  assertLinesWithinWidth(narrow, 40);
-  assert.equal(stripTerminalSequences(view.render(7)[0]), "Need...");
-  assert.equal(view.render(80).map(stripTerminalSequences).join("\n"), wide);
-  table.setRows([{ id: "new", name: "New task", status: "Done", seconds: 4 }]);
-  assert.match(view.render(40).map(stripTerminalSequences).join("\n"), /New task\s+Done/);
-});
+const plain = lines => lines.map(stripTerminalSequences);
+const text = component => plain(component.render(80)).join("\n");
 
 function registration(extension) {
   const commands = new Map();
@@ -221,80 +70,70 @@ for (const [extension, command] of [
   });
 }
 
-test("live row-value styling emphasizes only statuses and isolates multiline segments", () => {
-  const calls = [];
-  const makeTheme = offset => ({
-    fg: (role, value) => {
-      calls.push([role, value, false]);
-      return `\x1b[${{ muted: 31, accent: 32, success: 33 }[role] + offset}m${value}\x1b[39m`;
-    },
-    style: (value, { fg, bold }) => {
-      calls.push([fg, value, bold]);
-      return fg === undefined
-        ? `\x1b[1m${value}\x1b[22m`
-        : `\x1b[${{ muted: 31, accent: 32, success: 33 }[fg] + offset};1m${value}\x1b[39;22m`;
-    },
-  });
-  let active = makeTheme(0);
-  const table = new Table({
-    columns: [
-      { id: "name", header: "", width: 4, value: r => r.name },
-      { id: "status", header: "", width: 8, value: r => r.status },
-      { id: "time", header: "", width: 3, value: r => `${r.seconds}s` },
-    ],
-    rows: [
-      { id: "xy", name: "x\ny", status: "Queued", seconds: 0 },
-      { id: "z", name: "z", status: "Running", seconds: 1 },
-      { id: "w", name: "w", status: "Done", seconds: 4 },
-    ],
-    theme: taskTheme(() => active),
-    showHeader: false,
-    padding: 0,
-  });
-  const first = table.render(15);
-  assert.deepEqual(first.map(stripTerminalSequences), [
-    "x   Queued  0s ",
-    "y              ",
-    "z   Running 1s ",
-    "w   Done    4s ",
-  ]);
-  assert.deepEqual(calls, [
-    ["muted", "Queued  ", false],
-    ["muted", "        ", false],
-    [undefined, "Running ", true],
-    ["success", "Done    ", false],
-  ]);
-  for (const [index, line] of first.entries()) {
-    const { cells } = decodeSgr(line + "!");
+test("job columns hide lowest priority first, keep the job name, and restore on growth", () => {
+  const table = new Table({ columns: jobColumns(), rows: sampleJobs(), padding: 2 });
+  const wide = table.render(120);
+  assert.deepEqual(table.measure(120).hiddenColumns, []);
+  const order = [];
+  for (let width = 119; width >= 24; width--) {
+    const hidden = table.measure(width).hiddenColumns.map(column => column.label);
+    for (const label of order)
+      assert.ok(hidden.includes(label), `${label} stays hidden at ${width}`);
+    order.push(...hidden.filter(label => !order.includes(label)));
+    const lines = table.render(width);
+    assertLinesWithinWidth(lines, width);
+    assert.match(plain(lines).join("\n"), /test · /);
+  }
+  assert.deepEqual(order, ["Started", "Branch", "Duration", "Run", "Status"]);
+  assert.deepEqual(table.render(120), wide);
+});
+
+test("search highlights matching spans in every searchable column without moving layout", () => {
+  const underline = {
+    style: (value, { bg }) => (bg === "searchMatchBg" ? `\x1b[4m${value}\x1b[24m` : value),
+    fg: (_color, value) => value,
+  };
+  const render = query =>
+    new Table({
+      columns: jobColumns({ query }),
+      rows: sampleJobs(),
+      padding: 2,
+      theme: jobTheme(() => underline),
+    }).render(100);
+  const unhighlighted = plain(render(""));
+  for (const [query, match] of [
+    ["unit", "unit"],
+    ["main", "main"],
+    ["4841", "4841"],
+    ["TEST", "test"],
+  ]) {
+    const lines = render(query);
+    assert.deepEqual(plain(lines), unhighlighted, query);
     assert.ok(
-      cells
-        .slice(0, 4)
-        .concat(cells.slice(12))
-        .every(c => c.fg === null && !c.bold),
-    );
-    assert.ok(
-      cells.slice(4, 12).every(c => c.fg === [31, 31, null, 33][index] && c.bold === (index === 2)),
+      lines.some(line => line.includes(`\x1b[4m${match}\x1b[24m`)),
+      query,
     );
   }
-  active = makeTheme(3);
-  table.invalidate(); // No callback replacement: the same accessor sees the new theme.
-  const next = table.render(15);
-  assert.deepEqual(next.map(stripTerminalSequences), first.map(stripTerminalSequences));
-  assert.ok(
-    decodeSgr(next[0] + "!")
-      .cells.slice(4, 12)
-      .every(c => c.fg === 34 && !c.bold),
-  );
-  assert.ok(
-    decodeSgr(next[2] + "!")
-      .cells.slice(4, 12)
-      .every(c => c.fg === null && c.bold),
-  );
-  assert.ok(
-    decodeSgr(next[3] + "!")
-      .cells.slice(4, 12)
-      .every(c => c.fg === 36 && !c.bold),
-  );
+});
+
+test("pipeline widget fills its width, advances live rows and caps reading width", () => {
+  const view = pipelineView(() => plainTheme);
+  let lines = plain(view.component.render(100));
+  assert.match(lines[0], /^Pipeline #4845 · feat\/live {2,}0\/6 passed · 0s$/);
+  assert.match(lines[1], /^Job +Status +Progress +Duration$/);
+  for (const line of lines.slice(0, 2)) assert.equal(visibleWidth(line), 100);
+  assert.match(lines[2], /^build · compile \(node 24\) +• running +━+ +0s$/);
+  for (let tick = 0; tick < 14; tick++) view.advance();
+  lines = plain(view.component.render(100));
+  assert.match(lines[0], /5\/6 passed · 3m 02s$/);
+  assert.ok(lines.some(line => /^deploy · preview environment +• running/.test(line)));
+  assert.equal(lines.filter(line => /✓ passed/.test(line)).length, 5);
+  const capped = view.component.render(200);
+  assertLinesWithinWidth(capped, 120);
+  assert.equal(visibleWidth(capped[0]), 120);
+  const narrow = plain(view.component.render(50));
+  assertLinesWithinWidth(narrow, 50);
+  assert.equal(narrow.at(-1), "Hidden: Progress · widen to show");
 });
 
 test("live widget batches redraws and stops on replacement, clear, disposal and shutdown", async t => {
@@ -311,24 +150,22 @@ test("live widget batches redraws and stops on replacement, clear, disposal and 
   };
   const ctx = { mode: "tui", ui };
   const show = commands.get("table-demo");
+  const compile = /compile \(node 24\) +• running +━+ +(\d+)s/;
   await show("", ctx);
-  assert.match(text(component), /Running\s+0s/);
+  assert.equal(compile.exec(text(component))?.[1], "0");
   t.mock.timers.tick(1000);
-  assert.match(text(component), /Running\s+1s/);
+  assert.equal(compile.exec(text(component))?.[1], "13");
   assert.equal(renders, 1);
   await show("", ctx);
   t.mock.timers.tick(1000);
   assert.equal(renders, 2, "replacement leaves only one timer");
-  assert.match(text(component), /Running\s+1s/);
-  // Theme invalidation must reach the cached table through the wrapper.
+  assert.equal(compile.exec(text(component))?.[1], "13");
+  // Theme invalidation must reach the cached table through the widget.
   ui.theme = { style: value => `\x1b[31m${value}`, fg: (_color, value) => value };
   component.invalidate();
   assert.ok(component.render(80).some(line => line.includes("\x1b[31m")));
-  checkResponsive(component, /Build/);
-  component.render(40);
   ui.theme = { style: value => `\x1b[34m${value}`, fg: (_color, value) => value };
   component.invalidate();
-  assert.ok(component.render(40).some(line => line.includes("\x1b[34m")));
   assert.ok(component.render(80).some(line => line.includes("\x1b[34m")));
   await show("clear", ctx);
   t.mock.timers.tick(1000);
@@ -398,198 +235,197 @@ test("packed widget uses replaced Pi host themes on invalidation and row updates
   assert.equal(redraws, 2);
 });
 
-function initPickerHost() {
-  initTheme("dark", false);
-}
-
-function pickerFixture(
-  rows = screenTasks(),
-  terminal = { rows: 20 },
+function browserFixture(
+  rows = sampleJobs(),
+  terminal = { rows: 24 },
   keys = new KeybindingsManager(TUI_KEYBINDINGS),
 ) {
+  initTheme("dark", false); // getSelectListTheme() reads Pi's active theme.
   const results = [];
   let redraws = 0;
-  const picker = createTaskPicker(
+  const browser = createJobBrowser(
     { requestRender: () => redraws++, terminal },
     () => plainTheme,
     keys,
-    row => results.push(row),
+    job => results.push(job),
     rows,
   );
-  const output = (width = 80) => picker.render(width).map(stripTerminalSequences).join("\n");
-  return { picker, results, output, redraws: () => redraws };
+  const output = (width = 90) => plain(browser.render(width)).join("\n");
+  return { browser, results, output, redraws: () => redraws };
 }
 
-test("picker keeps status adjacent at normal and wide terminal widths", () => {
-  initPickerHost();
-  const { picker } = pickerFixture();
-  for (const width of [80, 84, 200]) {
-    const lines = picker.render(width).map(stripTerminalSequences);
-    const row = lines.find(line => line.includes("Task 01"));
-    assert.match(row, /Task 01 {2}Running/);
+/** Frame content without the border and its two cells of horizontal padding. */
+const inside = output =>
+  output
+    .split("\n")
+    .slice(1, -1)
+    .map(line => line.slice(3, -3));
+const hintLine = output => inside(output).at(-2).trim();
+const runs = output =>
+  inside(output)
+    .map(line => /^[→ ] (\d{4}) /.exec(line)?.[1])
+    .filter(Boolean);
+const ids = jobs => jobs.map(job => String(job.id));
+
+test("browser fills a framed panel with counts, views and state-aware hints", () => {
+  const terminal = { rows: 24 };
+  const { browser, output, results } = browserFixture(sampleJobs(), terminal);
+  for (const rows of [24, 16, 24]) {
+    terminal.rows = rows;
+    for (const width of [90, 60]) {
+      const lines = output(width).split("\n");
+      assert.equal(lines.length, rows - 2, "the panel fills the overlay height");
+      assertLinesWithinWidth(lines, width);
+      assert.match(lines[0], /^╭─+╮$/);
+      assert.match(lines.at(-1), /^╰─+╯$/);
+      const padY = rows >= 18 ? 1 : 0;
+      const content = inside(lines.join("\n")).slice(padY, lines.length - 2 - padY);
+      assert.match(content[0], /^CI jobs · pi-table +24 jobs · 3 running · 3 failed$/);
+      assert.match(content[1], /^All {2}Running {2}Failed {4}Search: /);
+      assert.equal(content[2].trim(), "");
+      assert.match(content[3], /^ {2}# ↓ +Job/);
+      assert.equal(content.at(-2).trim(), "");
+      const hints = content.at(-1).trimEnd();
+      assert.match(
+        hints,
+        /^↑↓ move {2}enter open {2}tab view {2}(ctrl\+s sort {2})?escape\/ctrl\+c close/,
+      );
+      assert.equal(hints.includes("ctrl+s sort"), width === 90);
+      assert.equal(
+        content.includes("Hidden: Branch · Started · widen to show".padEnd(width - 6)),
+        width === 60,
+      );
+    }
   }
+  terminal.rows = 10;
+  assert.match(output(), /CI jobs · enlarge terminal/);
+  browser.handleInput("\r"); // No invisible confirmation in the recovery view.
+  assert.deepEqual(results, []);
+  browser.handleInput("\x1b");
+  assert.deepEqual(results, [undefined]);
 });
 
-test("picker uses injected keys and matching hints without stealing sorting conflicts", () => {
-  initPickerHost();
+test("browser follows injected keys and drops hints for conflicting bindings", () => {
   const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
     "tui.select.down": "ctrl+s",
+    "tui.select.pageDown": "tab",
     "tui.select.confirm": "ctrl+y",
     "tui.select.cancel": ["ctrl+x", "ctrl+c"],
   });
-  const { picker, output, results } = pickerFixture(screenTasks(), { rows: 20 }, keys);
-  assert.match(output(), /ctrl\+x\/ctrl\+c cancel/);
-  assert.match(output(), /ctrl\+y select/);
-  assert.match(output(), /ctrl\+s navigate/);
-  assert.doesNotMatch(output(), /ctrl\+s sort/);
-  picker.handleInput("\x13");
-  assert.match(output(), /task ascending/);
-  picker.handleInput("\x19");
-  picker.handleInput("\x18");
-  picker.handleInput("\x19");
-  assert.deepEqual(results, [screenTasks()[1]]);
+  const { browser, output, results } = browserFixture(sampleJobs(), { rows: 24 }, keys);
+  assert.match(output(), /ctrl\+y open/);
+  assert.match(output(), /ctrl\+x\/ctrl\+c close/);
+  assert.doesNotMatch(output(), /ctrl\+s sort|tab view/);
+  browser.handleInput("\x13"); // Moves down instead of sorting.
+  browser.handleInput("\t"); // Pages down instead of switching views.
+  assert.match(output(), /# ↓/);
+  assert.doesNotMatch(output(), /Search: .*\d\/24/, "the view is still All");
+  browser.handleInput("\x19");
+  assert.deepEqual(results, [sampleJobs()[13]]);
 });
 
-test("picker omits hints for unbound actions and singleton navigation", () => {
-  initPickerHost();
+test("browser omits hints for unbound actions and singleton navigation", () => {
   const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
     "tui.select.confirm": [],
     "tui.select.cancel": [],
   });
-  const { output } = pickerFixture(screenTasks().slice(0, 1), { rows: 20 }, keys);
-  assert.equal(output().split("\n").at(-3).trim(), "");
+  const { output } = browserFixture(sampleJobs().slice(0, 1), { rows: 24 }, keys);
+  assert.equal(hintLine(output()), "tab view");
 });
 
-test("picker preserves task identity through sorting, refresh and width-only resizing", () => {
-  const rows = screenTasks();
-  initPickerHost();
-  const { picker, results, output, redraws } = pickerFixture(rows);
-  picker.handleInput("\x1b[B");
-  picker.handleInput("\x13");
-  assert.match(output(), /task descending/);
-  assert.match(output(), /Task ↓/);
-  const refreshed = rows.map(row => ({ ...row, name: row.name + " refreshed" }));
-  picker.updateRows(refreshed);
-  for (const width of [80, 60, 80]) {
-    const lines = picker.render(width);
+test("browser keeps the selected run through sorting, refresh and resizing", () => {
+  const jobs = sampleJobs();
+  const { browser, results, output, redraws } = browserFixture(jobs);
+  browser.handleInput("\x1b[B");
+  browser.handleInput("\x13");
+  assert.match(output(), /Time ↓/);
+  assert.doesNotMatch(output(), /# ↓/);
+  assert.match(output(), /→ 4843 /);
+  const refreshed = jobs.map(job => ({ ...job, seconds: job.seconds + 1 }));
+  browser.updateRows(refreshed);
+  for (const width of [90, 60, 90]) {
+    const lines = browser.render(width);
     assertLinesWithinWidth(lines, width);
-    assert.match(lines.map(stripTerminalSequences).join("\n"), /Task 02 refreshed/);
-    assert.ok(lines.length <= 18, "framed five-row picker fits a 20-row terminal with margins");
+    assert.match(plain(lines).join("\n"), /→ 4843 /);
   }
-  picker.handleInput("\r");
+  browser.handleInput("\r");
   assert.deepEqual(results, [refreshed[1]]);
   assert.ok(redraws() >= 3);
 });
 
-test("picker delegates focus and navigation and closes only once on cancellation or disposal", () => {
-  initPickerHost();
-  const { picker, results, output } = pickerFixture();
-  assert.equal(picker.capturesViewportInput, true);
-  picker.focused = false;
-  assert.equal(output().split("\n").at(-3).trim(), "", "unfocused input has no actionable hints");
-  picker.handleInput("\x1b[B");
-  picker.handleInput("\r");
+test("browser searches runs, edits the query, and clears before closing", () => {
+  const { browser, output, results } = browserFixture();
+  const height = output().split("\n").length;
+  browser.handleInput("unit");
+  assert.match(output(), /Search: unit +4\/24/);
+  assert.deepEqual(runs(output()), ["4841", "4838", "4831", "4827"]);
+  browser.handleInput("\x7f");
+  browser.handleInput("\x7f");
+  browser.handleInput("\x7f");
+  browser.handleInput("\x7f");
+  browser.handleInput("4841");
+  assert.deepEqual(runs(output()), ["4841"]);
+  browser.handleInput("zzzz");
+  assert.match(output(), /No matching rows/);
+  assert.doesNotMatch(output(), /enter open/);
+  assert.equal(output().split("\n").length, height, "empty results keep the panel height");
+  assert.match(hintLine(output()), /escape clear$/);
+  browser.handleInput("\x1b"); // Clear, do not close.
   assert.deepEqual(results, []);
-  picker.focused = true;
-  picker.handleInput("\r");
-  picker.handleInput("\x1b");
-  assert.deepEqual(results, [screenTasks()[0]]);
+  assert.equal(runs(output()).length, 12);
+  browser.handleInput("main");
+  assert.equal(runs(output()).length, 7);
+  browser.handleInput("\x1b");
+  browser.handleInput("\x1b");
+  assert.deepEqual(results, [undefined]);
+});
 
-  const canceled = pickerFixture();
-  canceled.picker.handleInput("\x1b");
-  canceled.picker.handleInput("\r");
+test("browser views combine with search", () => {
+  const jobs = sampleJobs();
+  const { browser, output } = browserFixture(jobs);
+  browser.handleInput("\t");
+  assert.match(output(), / 4\/24/);
+  assert.deepEqual(
+    runs(output()),
+    ids(jobs.filter(job => job.status === "running" || job.status === "queued")),
+  );
+  browser.handleInput("\t");
+  assert.deepEqual(runs(output()), ids(jobs.filter(job => job.status === "failed")));
+  browser.handleInput("unit");
+  assert.deepEqual(runs(output()), ["4841"]);
+  browser.handleInput("\x1b[Z");
+  assert.match(output(), /No matching rows/);
+  browser.handleInput("\t");
+  browser.handleInput("\t");
+  assert.deepEqual(runs(output()), ["4841", "4838", "4831", "4827"]);
+});
+
+test("browser delegates focus and closes only once on cancellation or disposal", () => {
+  const { browser, results, output } = browserFixture();
+  assert.equal(browser.capturesViewportInput, true);
+  browser.focused = false;
+  assert.doesNotMatch(hintLine(output()), /move|open|close/, "unfocused means no key hints");
+  browser.handleInput("\x1b[B");
+  browser.handleInput("\r");
+  assert.deepEqual(results, []);
+  browser.focused = true;
+  browser.handleInput("\r");
+  browser.handleInput("\x1b");
+  assert.deepEqual(results, [sampleJobs()[0]]);
+
+  const canceled = browserFixture();
+  canceled.browser.handleInput("\x1b");
+  canceled.browser.handleInput("\r");
   assert.deepEqual(canceled.results, [undefined]);
-  const disposed = pickerFixture();
-  disposed.picker.dispose();
-  disposed.picker.handleInput("\r");
-  disposed.picker.updateRows([]);
+  const disposed = browserFixture();
+  disposed.browser.dispose();
+  disposed.browser.handleInput("\r");
+  disposed.browser.updateRows([]);
   assert.deepEqual(disposed.results, []);
 });
 
-test("picker renders single-line tasks, statuses, and empty state with usable cancellation", () => {
-  initPickerHost();
-  const { picker, output, results } = pickerFixture();
-  assert.ok(screenTasks().every(row => !row.name.includes("\n")));
-  assert.match(output(), /Running/);
-  assert.match(output(), /Queued/);
-  assert.match(output(), /Done/);
-  picker.updateRows([]);
-  const empty = output();
-  assert.doesNotMatch(empty, /navigate|enter select|ctrl\+s sort/);
-  assert.match(empty, /cancel/);
-  picker.handleInput("\r");
-  assert.deepEqual(results, []);
-  picker.handleInput("\x1b");
-  assert.deepEqual(results, [undefined]);
-});
-
-test("picker filters typed text, edits it, and retains matching selection through refresh and sort", () => {
-  initPickerHost();
-  const { picker, output, results } = pickerFixture();
-  picker.handleInput("\x1b[B"); // Task 02 is still a match for 0.
-  picker.handleInput("0");
-  assert.match(output(), /Task picker · 2\/11/);
-  assert.match(output(), /→ Task 02/);
-  picker.handleInput("\x13");
-  assert.match(output(), /→ Task 02/);
-  picker.updateRows(screenTasks().map(row => ({ ...row, seconds: 99 })));
-  picker.handleInput("\x7f");
-  assert.match(output(), /Task picker · 23\/24/);
-  const height = picker.render(80).length;
-  picker.handleInput("Task 01");
-  assert.match(output(), /Task picker · 1\/1/);
-  assert.equal(picker.render(80).length, height, "one match keeps the centred panel stable");
-  picker.handleInput("\x1b");
-  picker.handleInput("s"); // Printable letters filter, including the old sort letter.
-  assert.match(output(), /task descending/);
-  picker.handleInput("zzzz");
-  assert.match(output(), /No matching rows/);
-  assert.equal(picker.render(80).length, height, "empty results keep the centred panel stable");
-  assert.doesNotMatch(output(), /enter select/);
-  picker.handleInput("\x1b"); // Clear, do not close.
-  assert.deepEqual(results, []);
-  assert.doesNotMatch(output(), /No matching rows/);
-  picker.handleInput("\x03");
-  assert.deepEqual(results, [undefined]);
-});
-
-test("picker frames 80/60-column and short screens, shedding optional hints first", () => {
-  const terminal = { rows: 20 };
-  initPickerHost();
-  const { picker, output, results } = pickerFixture(screenTasks(), terminal);
-  for (const height of [20, 16, 14, 20]) {
-    terminal.rows = height;
-    for (const width of [80, 60]) {
-      const lines = output(width).split("\n");
-      assert.ok(lines.length <= height - 2);
-      assert.match(lines[0], /^─+$/);
-      assert.equal(lines[1], "");
-      assert.match(lines[2], /^ Task picker · 1\/24 · task ascending$/);
-      assert.equal(lines[3], "");
-      assert.match(lines[4], /^ Filter:/);
-      assert.match(lines[5], /^ {3}Task ↑/);
-      assert.equal(lines.at(-4), "");
-      assert.match(
-        lines.at(-3),
-        /^ ↑↓ navigate {2}(ctrl\+s sort {2})?enter select {2}escape\/ctrl\+c cancel/,
-      );
-      assert.equal(lines.at(-2), "");
-      assert.match(lines.at(-1), /^─+$/);
-      assertLinesWithinWidth(lines, width);
-      assert.equal(lines.at(-3).includes("ctrl+s sort"), width === 80);
-    }
-  }
-  assert.match(output(24).split("\n").at(-3), /cancel/);
-  terminal.rows = 10;
-  assert.match(output(), /enlarge terminal/);
-  picker.handleInput("\r"); // No invisible confirmation in recovery mode.
-  assert.deepEqual(results, []);
-  picker.handleInput("\x1b");
-  assert.deepEqual(results, [undefined]);
-});
-
-test("picker command distinguishes chosen task from cancellation and reopens fresh", async () => {
-  initPickerHost();
+test("browser command reports the chosen job and reopens fresh", async () => {
+  initTheme("dark", false);
   const open = registration(screenExample).commands.get("table-screen");
   let component;
   let completions = 0;
@@ -612,44 +448,20 @@ test("picker command distinguishes chosen task from cancellation and reopens fre
   };
   const first = open("", ctx);
   component.handleInput("\x1b[B");
-  component.render(80);
+  component.render(90);
   component.handleInput("\r");
   component.handleInput("\r");
   await first;
-  assert.deepEqual(notifications, ["Chose Task 02"]);
+  assert.deepEqual(notifications, ["Selected #4843 build · docs site"]);
   const second = open("", ctx);
   component.handleInput("\x1b");
   component.handleInput("\r");
   await second;
   assert.equal(completions, 2);
-  assert.deepEqual(notifications, ["Chose Task 02"]);
+  assert.deepEqual(notifications, ["Selected #4843 build · docs site"]);
 });
 
-test("picker responsive minima include its selection gutter", () => {
-  const terminal = { rows: 20 };
-  initPickerHost();
-  const { picker } = pickerFixture(screenTasks(), terminal);
-  for (const width of [24, 23, 22, 18, 17, 18, 23]) {
-    for (const height of [14, 16, 20]) {
-      terminal.rows = height;
-      assert.ok(
-        picker.render(width).length <= height - 2,
-        "hidden-column notice fits the screen budget",
-      );
-    }
-    const lines = picker.render(width).map(stripTerminalSequences);
-    assertLinesWithinWidth(lines, width);
-    const header = lines.find(line => /Task ↑/.test(line)) ?? "";
-    assert.equal(/Status/.test(header), width >= 19);
-    assert.equal(/Time/.test(header), width >= 24);
-    assert.equal(
-      lines.some(line => line.startsWith(" Hidden:")),
-      width < 24,
-    );
-  }
-});
-
-function pickerMouse(type, x, y, extra = {}) {
+function browserMouse(type, x, y, extra = {}) {
   return {
     type,
     button: "left",
@@ -657,85 +469,86 @@ function pickerMouse(type, x, y, extra = {}) {
     y,
     screenX: x + 7,
     screenY: y + 3,
-    width: 80,
-    height: 18,
+    width: 90,
+    height: 22,
     shift: false,
     alt: false,
     ctrl: false,
     ...extra,
   };
 }
+const rowY = (lines, run) => lines.findIndex(line => line.includes(` ${run} `));
 
-test("picker routes offset row clicks without repaint and forwards host focus", () => {
-  initPickerHost();
-  const { picker, results } = pickerFixture();
-  picker.focused = false;
-  const lines = picker.render(80).map(stripTerminalSequences);
-  assert.ok(lines.some(line => line.includes(CURSOR_MARKER)) === false);
-  const y = lines.findIndex(line => line.includes("Task 03"));
+test("browser routes offset row clicks without repaint and forwards host focus", () => {
+  const { browser, results } = browserFixture();
+  browser.focused = false;
+  const lines = plain(browser.render(90));
+  assert.ok(!lines.some(line => line.includes(CURSOR_MARKER)));
+  const y = rowY(lines, 4842);
   assert.ok(y > 5);
-  assert.deepEqual(picker.handleMouse(pickerMouse("press", 1, y)), { handled: true, focus: true });
-  picker.focused = true; // Pi focuses the delegating wrapper from the result.
-  assert.equal(picker.focused, true);
-  assert.ok(picker.render(80).some(line => line.includes(CURSOR_MARKER)));
+  assert.deepEqual(browser.handleMouse(browserMouse("press", 4, y)), {
+    handled: true,
+    focus: true,
+  });
+  browser.focused = true; // Pi focuses the delegating wrapper from the result.
+  assert.ok(browser.render(90).some(line => line.includes(CURSOR_MARKER)));
   // A second target exercises press/click without any intervening render.
-  const nextY = lines.findIndex(line => line.includes("Task 04"));
-  picker.handleMouse(pickerMouse("press", 1, nextY));
-  assert.equal(picker.handleMouse(pickerMouse("click", 1, nextY)).handled, true);
-  assert.deepEqual(results, [screenTasks()[3]]);
-  assert.equal(picker.handleMouse(pickerMouse("press", 1, y)), undefined);
+  const nextY = rowY(lines, 4841);
+  browser.handleMouse(browserMouse("press", 4, nextY));
+  assert.equal(browser.handleMouse(browserMouse("click", 4, nextY)).handled, true);
+  assert.deepEqual(results, [sampleJobs()[3]]);
+  assert.equal(browser.handleMouse(browserMouse("press", 4, y)), undefined);
 });
 
-test("picker routes wheel results and ignores framing and outside hits", () => {
-  initPickerHost();
-  const { picker, output, results } = pickerFixture();
+test("browser routes wheel results and ignores framing and outside hits", () => {
+  const { browser, output, results } = browserFixture();
   const lines = output().split("\n");
-  const y = lines.findIndex(line => line.includes("Task 02"));
+  const y = rowY(lines, 4843);
   for (const [x, row] of [
     [0, y],
-    [80, y],
-    [1, 0],
-    [1, 4],
-    [1, 5],
-    [1, lines.length - 1],
+    [2, y],
+    [87, y],
+    [4, 0],
+    [4, 2],
+    [4, 4],
+    [4, lines.length - 1],
   ]) {
-    assert.equal(picker.handleMouse(pickerMouse("press", x, row)), undefined);
+    assert.equal(browser.handleMouse(browserMouse("press", x, row)), undefined, `${x},${row}`);
   }
-  const result = picker.handleMouse(pickerMouse("wheel", 1, y, { button: "none", wheelDelta: 1 }));
+  const result = browser.handleMouse(
+    browserMouse("wheel", 4, y, { button: "none", wheelDelta: 1 }),
+  );
   assert.equal(result.handled, true);
   assert.notEqual(result.render, false);
-  assert.match(output(), /→ Task 02/);
-  picker.handleInput("\r");
-  assert.deepEqual(results, [screenTasks()[1]]);
+  assert.match(output(), /→ 4843 /);
+  browser.handleInput("\r");
+  assert.deepEqual(results, [sampleJobs()[1]]);
 });
 
-test("picker clears mouse routing in recovery, zero width and disposal", () => {
-  initPickerHost();
-  const terminal = { rows: 20 };
-  const { picker, output, results } = pickerFixture(screenTasks(), terminal);
-  const y = output()
-    .split("\n")
-    .findIndex(line => line.includes("Task 02"));
-  const press = () => picker.handleMouse(pickerMouse("press", 1, y));
+test("browser clears mouse routing in recovery, zero width and disposal", () => {
+  const terminal = { rows: 24 };
+  const { browser, output, results } = browserFixture(sampleJobs(), terminal);
+  const y = rowY(output().split("\n"), 4843);
+  const press = () => browser.handleMouse(browserMouse("press", 4, y));
   terminal.rows = 10;
   assert.equal(press(), undefined, "current terminal height blocks stale routing before render");
   output();
-  terminal.rows = 20;
+  terminal.rows = 24;
   assert.equal(press(), undefined);
   output();
   assert.equal(press().handled, true);
-  picker.render(0);
+  browser.render(0);
   assert.equal(press(), undefined);
   output();
-  picker.dispose();
+  browser.dispose();
   assert.equal(press(), undefined);
-  picker.render(80);
+  browser.render(90);
   assert.equal(press(), undefined);
   assert.deepEqual(results, []);
 });
 
-test("fullscreen dispatch reaches the composed picker for wheel, focus and same-frame clicks", t => {
-  initPickerHost();
+test("fullscreen dispatch reaches the framed browser for wheel, focus and same-frame clicks", t => {
+  initTheme("dark", false);
   let input;
   const terminal = {
     columns: 80,
@@ -752,36 +565,36 @@ test("fullscreen dispatch reaches the composed picker for wheel, focus and same-
   const tui = new TuiAltScreen(terminal);
   t.after(() => tui.stop());
   const chosen = [];
-  const tasks = screenTasks();
-  const picker = createTaskPicker(
+  const jobs = sampleJobs();
+  const browser = createJobBrowser(
     tui,
     () => plainTheme,
     new KeybindingsManager(TUI_KEYBINDINGS),
-    row => chosen.push(row),
-    tasks,
+    job => chosen.push(job),
+    jobs,
   );
-  picker.focused = false;
-  const render = picker.render;
+  browser.focused = false;
+  const render = browser.render;
   let renders = 0;
-  picker.render = width => {
+  browser.render = width => {
     renders++;
     return render(width);
   };
-  tui.setLayoutRoot(picker);
+  tui.setLayoutRoot(browser);
   tui.start();
   tui.renderNow();
-  const screen = () => tui.getScreenLines().map(stripTerminalSequences);
-  const wheelY = screen().findIndex(line => line.includes("Task 02"));
-  input(`\x1b[<65;2;${wheelY + 1}M`);
+  const screen = () => plain(tui.getScreenLines());
+  const wheelY = rowY(screen(), 4844);
+  input(`\x1b[<65;5;${wheelY + 1}M`);
   tui.renderNow();
-  assert.ok(screen().some(line => /•.*Task 02/.test(line)));
-  const clickY = screen().findIndex(line => line.includes("Task 04"));
+  assert.ok(screen().some(line => /• 4843 /.test(line)));
+  const clickY = rowY(screen(), 4841);
   assert.ok(clickY > 0);
   const painted = renders;
-  input(`\x1b[<0;2;${clickY + 1}M`);
-  assert.equal(picker.focused, true, "the host applies focus to the wrapper and its children");
+  input(`\x1b[<0;5;${clickY + 1}M`);
+  assert.equal(browser.focused, true, "the host applies focus to the wrapper and its children");
   assert.deepEqual(chosen, []);
-  input(`\x1b[<0;2;${clickY + 1}m`);
+  input(`\x1b[<0;5;${clickY + 1}m`);
   assert.equal(renders, painted, "press/release/click run before the scheduled repaint");
-  assert.deepEqual(chosen, [tasks[3]]);
+  assert.deepEqual(chosen, [jobs[3]]);
 });

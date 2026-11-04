@@ -1,12 +1,7 @@
-import {
-  DynamicBorder,
-  getSelectListTheme,
-  rawKeyHint,
-  type ExtensionAPI,
-  type Theme,
-} from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme, rawKeyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   Input,
+  Key,
   matchesKey,
   truncateToWidth,
   visibleWidth,
@@ -15,90 +10,180 @@ import {
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 import { SelectTable, sortRows } from "@pmbaumgartner/pi-table";
-import { taskColumnDefinitions, taskTheme, type Task } from "./task-table.js";
+import {
+  jobColumns,
+  jobTheme,
+  matchesJob,
+  sampleJobs,
+  type Job,
+  type JobSort,
+  type JobsTheme,
+} from "./jobs.js";
 
-export function screenTasks(): Task[] {
-  return Array.from({ length: 24 }, (_, index) => ({
-    id: `task-${index + 1}`,
-    name: `Task ${String(index + 1).padStart(2, "0")}`,
-    status: index % 3 === 0 ? "Running" : index % 3 === 1 ? "Queued" : "Done",
-    seconds: (index * 7) % 31,
-  }));
-}
+const views = ["All", "Running", "Failed"] as const;
+type View = (typeof views)[number];
+const inView = (job: Job, view: View) =>
+  view === "All" ||
+  (view === "Running"
+    ? job.status === "running" || job.status === "queued"
+    : job.status === "failed");
+
+const selectActions = [
+  "tui.select.up",
+  "tui.select.down",
+  "tui.select.pageUp",
+  "tui.select.pageDown",
+  "tui.select.confirm",
+  "tui.select.cancel",
+] as const;
+
+/** Terminal rows below which the browser shows a resize/cancel view instead of a table. */
+const minimumRows = 14;
+/** Heading, controls and the blank line above the table; blank line and hints below it. */
+const fixedLines = 5;
+
+type Region = { x: number; y: number; width: number; height: number };
 
 /**
- * SelectTable owns selection and filtering; the screen composes Pi input and framing.
- * Type to filter task names and statuses. Backspace edits, escape clears a nonempty
- * filter before closing, ctrl+c cancels, and ctrl+s toggles sorting (unless bound to a
- * selection action). fill: true keeps the centred panel height stable while filtering;
- * very short terminals show a resize/cancel view instead of an invisible selection.
- * Mouse events are translated into the table's last-rendered region; outside hits are rejected.
+ * A jobs browser in a framed overlay. SelectTable owns selection, filtering and paging;
+ * the screen composes Pi's Input, view tabs, sorting and hints around it.
+ * Type to search job, branch or run number. Tab/shift+tab switch views, ctrl+s toggles
+ * newest/slowest (each only while not bound to a selection action), escape clears a search
+ * before closing, and the configured cancel keys close. fill: true keeps the panel height
+ * stable while filtering; very short terminals show a resize/cancel view instead.
+ * Mouse events are translated into the table's last-rendered region; outside hits are ignored.
  */
-export function createTaskPicker(
+export function createJobBrowser(
   tui: Pick<TUI, "requestRender"> & { terminal?: { rows: number } },
-  theme: () => Theme,
+  theme: () => JobsTheme,
   // Pi's injected manager: the user's bindings drive both input and the displayed hints.
   keybindings: KeybindingsManager,
-  done: (task: Task | undefined) => void,
-  initialRows: readonly Task[] = screenTasks(),
+  done: (job: Job | undefined) => void,
+  initialRows: readonly Job[] = sampleJobs(),
 ) {
   let closed = false;
-  let tableRegion: { x: number; y: number; width: number; height: number } | undefined;
   let rows = initialRows;
-  let descending = false;
-  const input = new Input({ prompt: "Filter: ", placeholder: "type to filter" });
+  let view: View = "All";
+  let sort: JobSort = "newest";
+  let tableRegion: Region | undefined;
+  const input = new Input({
+    prompt: "",
+    placeholder: "job, branch or #",
+    placeholderStyle: text => theme().fg("dim", text),
+  });
   input.focused = true;
-  const columns = () =>
-    taskColumnDefinitions.map(column => ({
-      ...column,
-      header: column.id === "name" ? `Task ${descending ? "↓" : "↑"}` : column.header,
-    }));
-  const finish = (task: Task | undefined) => {
+  const finish = (job: Job | undefined) => {
     if (closed) return;
     closed = true;
-    done(task);
+    tableRegion = undefined;
+    done(job);
   };
-  const table = new SelectTable<Task>({
-    columns: columns(),
-    rows: sortRows(rows, taskColumnDefinitions, { columnId: "name", direction: "ascending" }),
-    maxVisible: 5,
+  const query = () => input.getValue().trim();
+  const terminalRows = () => tui.terminal?.rows ?? 24;
+  const ordered = () =>
+    sortRows(rows, jobColumns(), {
+      columnId: sort === "newest" ? "id" : "duration",
+      direction: "descending",
+    });
+  const table = new SelectTable<Job>({
+    columns: jobColumns(),
+    rows: ordered(),
+    maxHeight: terminalRows() - fixedLines, // Refined for the frame and notice on render.
     fill: true,
-    getRowId: row => row.id,
+    showPosition: false,
+    padding: 2,
+    expand: true,
+    getRowId: job => String(job.id),
     keybindings,
-    theme: taskTheme(theme),
-    // Pi's select-list callbacks read the active host theme each time they run.
-    selectTheme: getSelectListTheme(),
-    onSelect: row => finish(row),
+    theme: jobTheme(theme),
+    // Selected text color comes from jobTheme, so status colors survive selection.
+    selectTheme: { ...getSelectListTheme(), selectedText: text => text },
+    onSelect: job => finish(job),
     onCancel: () => finish(undefined),
   });
-  const boundary = new DynamicBorder(text => theme().fg("border", text));
-  const selectActions = [
-    "tui.select.up",
-    "tui.select.down",
-    "tui.select.pageUp",
-    "tui.select.pageDown",
-    "tui.select.confirm",
-    "tui.select.cancel",
-  ] as const;
-  const canSort = () =>
-    rows.length > 1 && !selectActions.some(action => keybindings.matches("\x13", action));
-  const applyFilter = () => {
-    const query = input.getValue().trim().toLocaleLowerCase();
-    table.setFilter(
-      query ? row => `${row.name} ${row.status}`.toLocaleLowerCase().includes(query) : undefined,
-    );
+  const unbound = (data: string) =>
+    !selectActions.some(action => keybindings.matches(data, action));
+  const canSort = () => rows.length > 1 && unbound("\x13");
+  const canSwitchView = () => unbound("\t");
+  const refresh = () => {
+    const search = query();
+    table.setColumns(jobColumns({ query: search, sort }));
+    table.setFilter(job => inView(job, view) && (!search || matchesJob(job, search)));
   };
-  const updateRows = (next: readonly Task[]) => {
+  const updateRows = (next: readonly Job[]) => {
     if (closed) return;
     rows = next;
-    table.setRows(
-      sortRows(rows, taskColumnDefinitions, {
-        columnId: "name",
-        direction: descending ? "descending" : "ascending",
-      }),
-    );
+    table.setRows(ordered());
     tui.requestRender();
   };
+
+  const heading = (width: number) => {
+    const t = theme();
+    const count = (status: Job["status"]) => rows.filter(job => job.status === status).length;
+    const left = t.style("CI jobs", { fg: "accent", bold: true }) + t.fg("muted", " · pi-table");
+    const failed = count("failed");
+    const right =
+      t.fg("muted", `${rows.length} jobs · ${count("running")} running · `) +
+      t.fg(failed ? "error" : "muted", `${failed} failed`);
+    const gap = width - visibleWidth(left) - visibleWidth(right);
+    return truncateToWidth(gap >= 2 ? left + " ".repeat(gap) + right : `${left}  ${right}`, width);
+  };
+  const controls = (width: number) => {
+    const t = theme();
+    const tabs = views
+      .map(name =>
+        name === view ? t.style(name, { fg: "accent", bold: true }) : t.fg("dim", name),
+      )
+      .join("  ");
+    const prefix = `${tabs}    ${t.fg("muted", "Search: ")}`;
+    const { total } = table.getPosition();
+    const count = query() || view !== "All" ? t.fg("muted", `  ${total}/${rows.length}`) : "";
+    const available = Math.max(1, width - visibleWidth(prefix) - visibleWidth(count));
+    const field = Math.min(available, Math.max(18, visibleWidth(input.getValue()) + 1));
+    return truncateToWidth(prefix + (input.render(field)[0] ?? "") + count, width);
+  };
+  const hints = (width: number) => {
+    const state = table.getNavigationState();
+    const keyHint = (action: (typeof selectActions)[number], label: string) => {
+      const keys = keybindings.getKeys(action);
+      return keys.length ? rawKeyHint(keys.join("/"), label) : undefined;
+    };
+    const items: { text: string | undefined; priority: number }[] = [];
+    if (table.focused) {
+      if (state.canMoveUp || state.canMoveDown) {
+        const keys = [
+          ...keybindings.getKeys("tui.select.up"),
+          ...keybindings.getKeys("tui.select.down"),
+        ];
+        const text = keys.join("/").replace("up/down", "↑↓");
+        items.push({ text: keys.length ? rawKeyHint(text, "move") : undefined, priority: 2 });
+      }
+      if (state.canConfirm)
+        items.push({ text: keyHint("tui.select.confirm", "open"), priority: 3 });
+      if (canSwitchView()) items.push({ text: rawKeyHint("tab", "view"), priority: 1 });
+      if (canSort()) items.push({ text: rawKeyHint("ctrl+s", "sort"), priority: 0 });
+      if (query() && keybindings.matches("\x1b", "tui.select.cancel")) {
+        items.push({ text: rawKeyHint("escape", "clear"), priority: 4 });
+      } else items.push({ text: keyHint("tui.select.cancel", "close"), priority: 4 });
+    }
+    // Shed the least important hints first, but display the rest in Pi order.
+    const retained = items.filter(item => item.text);
+    const text = () => retained.map(item => item.text).join("  ");
+    while (retained.length > 1 && visibleWidth(text()) > width) {
+      const lowest = Math.min(...retained.map(item => item.priority));
+      retained.splice(
+        retained.findIndex(item => item.priority === lowest),
+        1,
+      );
+    }
+    // Position is optional: never displace a useful control to show it.
+    const { position, total } = table.getPosition();
+    const where = theme().fg("dim", `(${position}/${total})`);
+    const withPosition = `${text()}  ${where}`;
+    const line = state.hasMoreRows && visibleWidth(withPosition) <= width ? withPosition : text();
+    return truncateToWidth(line, width);
+  };
+
   return {
     capturesViewportInput: table.capturesViewportInput,
     get focused() {
@@ -111,104 +196,57 @@ export function createTaskPicker(
       }
     },
     updateRows,
-    render(width: number) {
+    render(width: number): string[] {
       tableRegion = undefined;
       if (closed || width <= 0) return [];
-      const contentWidth = Math.max(0, width - 1);
-      if ((tui.terminal?.rows ?? 20) < 14) {
-        const keys = keybindings.getKeys("tui.select.cancel");
+      const height = terminalRows() - 2; // The overlay keeps a one-row margin top and bottom.
+      if (terminalRows() < minimumRows) {
+        const keys = keybindings.getKeys("tui.select.cancel").join("/");
+        const title = theme().style("CI jobs", { fg: "accent", bold: true });
         return [
-          truncateToWidth(" Task picker · enlarge terminal", width),
-          truncateToWidth(" " + rawKeyHint(keys.join("/"), "cancel"), width),
-        ].slice(0, Math.max(0, (tui.terminal?.rows ?? 20) - 2));
+          truncateToWidth(`${title} · enlarge terminal`, width),
+          ...(keys ? [truncateToWidth(rawKeyHint(keys, "close"), width)] : []),
+        ].slice(0, Math.max(0, height));
       }
-      const hidden = table.measure(contentWidth).hiddenColumns;
+      const framed = width >= 12;
+      const inner = framed ? width - 6 : width;
+      const padY = framed && terminalRows() >= 18 ? 1 : 0;
+      const hidden = table.measure(inner).hiddenColumns;
+      const names = hidden.map(column => column.label).join(" · ");
       const notice = hidden.length
-        ? [
-            " " +
-              truncateToWidth(
-                theme().fg(
-                  "muted",
-                  `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`,
-                ),
-                contentWidth,
-              ),
-          ]
+        ? [truncateToWidth(theme().fg("muted", `Hidden: ${names} · widen to show`), inner)]
         : [];
-      const heading = [
-        ...boundary.render(width),
-        "",
-        " " +
-          truncateToWidth(
-            theme().style(
-              `Task picker · ${table.getPosition().position}/${table.getPosition().total} · task ${descending ? "descending" : "ascending"}`,
-              { fg: "accent", bold: true },
-            ),
-            contentWidth,
-          ),
-        "",
-        ...input.render(contentWidth).map(line => " " + line),
+      const frameLines = framed ? 2 + 2 * padY : 0;
+      table.setMaxHeight(Math.max(0, height - frameLines - fixedLines - notice.length));
+      const tableLines = table.render(inner);
+      const top = [heading(inner), controls(inner), ""];
+      const content = [...top, ...tableLines, ...notice, "", hints(inner)];
+      if (tableLines.length) {
+        const y = (framed ? 1 + padY : 0) + top.length;
+        tableRegion = { x: framed ? 3 : 0, y, width: inner, height: tableLines.length };
+      }
+      if (!framed) return content;
+      const border = (text: string) => theme().fg("border", text);
+      const pad = (text: string) =>
+        border("│") + "  " + truncateToWidth(text, inner, "...", true) + "  " + border("│");
+      const space = Array.from({ length: padY }, () => pad(""));
+      return [
+        border(`╭${"─".repeat(width - 2)}╮`),
+        ...space,
+        ...content.map(pad),
+        ...space,
+        border(`╰${"─".repeat(width - 2)}╯`),
       ];
-      const ending = (footer: string) => ["", " " + footer, "", ...boundary.render(width)];
-      // Only screen-owned lines and the two host margins are reserved here.
-      table.setMaxHeight(
-        Math.max(
-          0,
-          (tui.terminal?.rows ?? 20) - 2 - heading.length - notice.length - ending("").length,
-        ),
-      );
-      const tableLines = table.render(contentWidth);
-      if (contentWidth > 0 && tableLines.length > 0) {
-        tableRegion = { x: 1, y: heading.length, width: contentWidth, height: tableLines.length };
-      }
-      const state = table.getNavigationState();
-      const controls: { text: string; priority: number }[] = [];
-      const hint = (action: (typeof selectActions)[number], label: string, priority: number) => {
-        const keys = keybindings.getKeys(action);
-        if (keys.length) controls.push({ text: rawKeyHint(keys.join("/"), label), priority });
-      };
-      if (table.focused && !closed) {
-        if (state.canMoveUp || state.canMoveDown) {
-          const keys = [
-            ...keybindings.getKeys("tui.select.up"),
-            ...keybindings.getKeys("tui.select.down"),
-          ];
-          if (keys.length)
-            controls.push({
-              text: rawKeyHint(keys.join("/").replace("up/down", "↑↓"), "navigate"),
-              priority: 2,
-            });
-        }
-        if (canSort()) controls.push({ text: rawKeyHint("ctrl+s", "sort"), priority: 0 });
-        if (state.canConfirm) hint("tui.select.confirm", "select", 3);
-        if (input.getValue() && keybindings.matches("\x1b", "tui.select.cancel")) {
-          controls.push({ text: rawKeyHint("escape", "clear"), priority: 1 });
-          const cancelKeys = keybindings
-            .getKeys("tui.select.cancel")
-            .filter(key => key !== "escape");
-          if (cancelKeys.length)
-            controls.push({ text: rawKeyHint(cancelKeys.join("/"), "cancel"), priority: 4 });
-        } else hint("tui.select.cancel", "cancel", 4);
-      }
-      // Keep cancel and confirm before navigation when space is tight, but display in Pi order.
-      const retained = controls.slice();
-      const hintText = () => retained.map(control => control.text).join("  ");
-      while (retained.length > 1 && visibleWidth(hintText()) > contentWidth) {
-        const lowest = Math.min(...retained.map(control => control.priority));
-        retained.splice(
-          retained.findIndex(control => control.priority === lowest),
-          1,
-        );
-      }
-      const footer = truncateToWidth(hintText(), contentWidth);
-      return [...heading, ...tableLines.map(line => " " + line), ...notice, ...ending(footer)];
     },
     invalidate() {
-      if (!closed) table.invalidate();
+      if (!closed) {
+        input.invalidate();
+        table.invalidate();
+      }
     },
     handleMouse(event: TuiMouseEvent) {
       const region = tableRegion;
-      if (closed || (tui.terminal?.rows ?? 20) < 14 || !region) return;
+      if (closed || terminalRows() < minimumRows || !region) return;
       if (
         event.x < region.x ||
         event.x >= region.x + region.width ||
@@ -226,58 +264,67 @@ export function createTaskPicker(
     },
     handleInput(data: string) {
       if (closed || !table.focused) return;
-      if ((tui.terminal?.rows ?? 20) < 14) {
+      if (terminalRows() < minimumRows) {
         if (keybindings.matches(data, "tui.select.cancel")) finish(undefined);
         return;
       }
-      if (selectActions.some(action => keybindings.matches(data, action))) {
-        if (
-          keybindings.matches(data, "tui.select.cancel") &&
-          matchesKey(data, "escape") &&
-          input.getValue()
-        ) {
+      if (!unbound(data)) {
+        // Escape backs out one level: clear the search, then close.
+        const clears = keybindings.matches(data, "tui.select.cancel") && matchesKey(data, "escape");
+        if (clears && query()) {
           input.setValue("");
-          applyFilter();
+          refresh();
         } else table.handleInput(data);
+      } else if (
+        canSwitchView() &&
+        (matchesKey(data, Key.tab) || matchesKey(data, Key.shift("tab")))
+      ) {
+        const step = matchesKey(data, Key.tab) ? 1 : -1;
+        view = views[(views.indexOf(view) + step + views.length) % views.length] ?? "All";
+        refresh();
       } else if (canSort() && matchesKey(data, "ctrl+s")) {
-        descending = !descending;
-        table.setColumns(columns());
-        updateRows(rows); // setRows preserves the selected task ID through reordering.
+        sort = sort === "newest" ? "slowest" : "newest";
+        refresh();
+        updateRows(rows); // setRows keeps the selected run through reordering.
       } else {
-        input.focused = table.focused;
         input.handleInput(data);
-        applyFilter();
+        refresh();
       }
       tui.requestRender();
     },
     dispose() {
-      tableRegion = undefined;
       closed = true;
+      tableRegion = undefined;
     },
   };
 }
 
 export default function customScreenExample(pi: ExtensionAPI): void {
   pi.registerCommand("table-screen", {
-    description: "Choose one of 24 tasks with filtering, row scrolling and ctrl+s sorting",
+    description: "Browse CI jobs with search, views, sorting and mouse selection",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") {
         if (ctx.hasUI) ctx.ui.notify("/table-screen needs the terminal UI", "warning");
         return;
       }
-      const chosen = await ctx.ui.custom<Task | undefined>(
-        (tui, _theme, keybindings, done) =>
-          createTaskPicker(tui, () => ctx.ui.theme, keybindings, done),
+      let host: TUI | undefined;
+      const chosen = await ctx.ui.custom<Job | undefined>(
+        (tui, _theme, keybindings, done) => {
+          host = tui;
+          return createJobBrowser(tui, () => ctx.ui.theme, keybindings, done);
+        },
         {
           overlay: true,
-          overlayOptions: {
-            width: 100,
-            margin: { top: 1, bottom: 1, left: 2, right: 2 },
+          // Cap reading width on very wide terminals; recomputed on resize.
+          overlayOptions: () => ({
             anchor: "center",
-          },
+            width: Math.min(120, Math.floor((host?.terminal.columns ?? 100) * 0.9)),
+            maxHeight: "100%",
+            margin: 1,
+          }),
         },
       );
-      if (chosen) ctx.ui.notify(`Chose ${chosen.name}`, "info");
+      if (chosen) ctx.ui.notify(`Selected #${chosen.id} ${chosen.stage} · ${chosen.name}`, "info");
     },
   });
 }

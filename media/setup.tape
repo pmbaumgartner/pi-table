@@ -5,3 +5,4 @@ Set FontSize 16
 Set Padding 16
 Set Theme "Builtin Dark"
 Set TypingSpeed 40ms
+Set Framerate 24
