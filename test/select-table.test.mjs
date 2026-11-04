@@ -4,6 +4,7 @@ import {
   getKeybindings,
   KeybindingsManager,
   TUI_KEYBINDINGS,
+  TuiAltScreen,
   stripTerminalSequences,
   visibleWidth,
 } from "@earendil-works/pi-tui";
@@ -720,6 +721,32 @@ test("injected bindings replace defaults without changing the global manager", (
   const fallback = make();
   fallback.handleInput("\x1b[B");
   assert.equal(fallback.getSelected(), rows[1]);
+});
+
+test("fullscreen page keys reach the focused picker instead of the transcript", t => {
+  let input;
+  const terminal = {
+    columns: 80,
+    rows: 24,
+    kittyProtocolActive: false,
+    start: onInput => {
+      input = onInput;
+    },
+    stop() {},
+    write() {},
+    hideCursor() {},
+    showCursor() {},
+  };
+  const tui = new TuiAltScreen(terminal);
+  t.after(() => tui.stop());
+  const picker = make();
+  tui.addChild(picker);
+  tui.setFocus(picker);
+  tui.start();
+  input("\x1b[6~");
+  assert.equal(picker.getSelected(), rows[3]);
+  input("\x1b[5~");
+  assert.equal(picker.getSelected(), rows[0]);
 });
 
 test("programmatic navigation matches keyboard wrapping, clamped pages, callbacks and window", () => {

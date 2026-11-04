@@ -1,7 +1,7 @@
 # Pi Table
 
 Composable TypeScript tables and single-row pickers for Pi extension UIs.
-Requires Node.js **24** and Pi coding-agent/TUI **1.1.0** or newer. [MIT](LICENSE).
+Requires Node.js **24** and Pi coding-agent/TUI **1.5.0** or newer. [MIT](LICENSE).
 
 ## Quick start
 
@@ -22,7 +22,7 @@ resulting local tarball in that project:
 
 ```sh
 npm install /path/to/pi-table/local-pi-table-0.1.0.tgz
-npm install --save-dev @earendil-works/pi-coding-agent@1.1.0
+npm install --save-dev @earendil-works/pi-coding-agent@1.5.0
 ```
 
 Save either complete extension below in that project and load it with
@@ -88,37 +88,41 @@ export default function (pi: ExtensionAPI) {
     description: "Choose a task",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return;
-      const chosen = await ctx.ui.custom<Task | undefined>((tui, _theme, keys, done) => {
-        const tableTheme = {
-          header: (text: string) => ctx.ui.theme.style(text, { bold: true }),
-          border: (text: string) => ctx.ui.theme.fg("border", text),
-        };
-        const picker = new SelectTable<Task>({
-          columns: [{ id: "name", header: "Task", value: row => row.name }],
-          rows: [
-            { id: "build", name: "Build" },
-            { id: "test", name: "Tests" },
-          ],
-          getRowId: row => row.id,
-          maxHeight: 7,
-          theme: tableTheme,
-          selectTheme: getSelectListTheme(),
-          keybindings: keys,
-          onSelect: row => done(row),
-          onCancel: () => done(undefined),
-        });
-        return {
-          render: width => picker.render(width),
-          handleInput: data => {
-            picker.handleInput(data);
-            tui.requestRender();
-          },
-          invalidate: () => {
-            picker.setTheme(tableTheme, getSelectListTheme());
-            picker.invalidate();
-          },
-        };
-      });
+      const chosen = await ctx.ui.custom<Task | undefined>(
+        (tui, _theme, keys, done) => {
+          const tableTheme = {
+            header: (text: string) => ctx.ui.theme.style(text, { bold: true }),
+            border: (text: string) => ctx.ui.theme.fg("border", text),
+          };
+          const picker = new SelectTable<Task>({
+            columns: [{ id: "name", header: "Task", value: row => row.name }],
+            rows: [
+              { id: "build", name: "Build" },
+              { id: "test", name: "Tests" },
+            ],
+            getRowId: row => row.id,
+            maxHeight: 7,
+            theme: tableTheme,
+            selectTheme: getSelectListTheme(),
+            keybindings: keys,
+            onSelect: row => done(row),
+            onCancel: () => done(undefined),
+          });
+          return {
+            capturesViewportInput: picker.capturesViewportInput,
+            render: width => picker.render(width),
+            handleInput: data => {
+              picker.handleInput(data);
+              tui.requestRender();
+            },
+            invalidate: () => {
+              picker.setTheme(tableTheme, getSelectListTheme());
+              picker.invalidate();
+            },
+          };
+        },
+        { blocked: { kind: "question", message: "Choose a task" } },
+      );
       if (chosen) ctx.ui.notify(`Chose ${chosen.name}`, "info");
     },
   });
@@ -130,7 +134,9 @@ export default function (pi: ExtensionAPI) {
 For example, `{ render: picker.render, invalidate: picker.invalidate }` needs no
 arrow wrappers. Call setters and other state-management methods on the instance.
 Keep wrappers when adding host behavior, as above: forwarding callbacks does not
-schedule redraws or refresh themes automatically.
+schedule redraws or refresh themes automatically. Inline interactions awaiting an answer
+pass `blocked: { kind: "question", message: "Choose a task" }` to `ctx.ui.custom()`
+so supporting terminals report Pi as waiting. Overlays do not use this option.
 
 `SelectTable` keeps selection visible, wraps up/down navigation and clamps page
 moves. It renders single-line, ellipsized rows behind a two-cell _selection gutter_
@@ -249,7 +255,7 @@ Below this minimum, `render()` returns `[]`; selection input is disabled but can
 still works. Selection is retained for recovery when the budget grows. These
 height guarantees assume styling callbacks preserve the supplied text, as required
 by the theme contract.
-Pass optional `keybindings: Pick<KeybindingsManager, "matches">` from the host's
+Pass optional `keybindings: KeybindingsManager` from the host's
 `ctx.ui.custom` callback to use its active bindings, including in symlinked installs.
 When omitted, `handleInput` uses pi-tui's module-global bindings.
 Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
@@ -297,6 +303,8 @@ updates and reordering.
 - `render(width)`, `measure(width)`, `handleInput(data)`, `invalidate()`,
   `setColumns(columns)` and `setTheme(tableTheme, selectTheme?)` support integration.
 - `focused = false` quiets the selection marker and disables input.
+- `capturesViewportInput = true` keeps fullscreen page keys with the focused picker
+  rather than scrolling the transcript. Forward this property through custom-screen wrappers.
 - Cell theme context includes `selected` (row selection, even when unfocused) and
   `focused` (table focus for every row). Plain `Table` omits both. Use these to
   style selection in every column when cell colors override `selectedText`.

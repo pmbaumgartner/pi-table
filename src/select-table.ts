@@ -1,5 +1,6 @@
 import {
   getKeybindings,
+  getSelectPageIndex,
   truncateToWidth,
   type Component,
   type KeybindingsManager,
@@ -24,7 +25,7 @@ export type SelectTableOptions<Row> = Omit<TableOptions<Row>, "window" | "showRo
   getRowId: (row: Row) => string;
   selectTheme: SelectListTheme;
   /** Host bindings take precedence over the module-global manager when supplied. */
-  keybindings?: Pick<KeybindingsManager, "matches">;
+  keybindings?: KeybindingsManager;
   /** Confirm only the same ID and row reference shown selected in the last successful render. */
   onSelect?: (row: Row) => void;
   onCancel?: () => void;
@@ -61,6 +62,8 @@ export class SelectTable<Row> implements Component {
   private tableTheme: TableTheme<Row>;
   private selectTheme: SelectListTheme;
   focused = true;
+  /** Keep fullscreen viewport keys with this picker while it owns focus. */
+  readonly capturesViewportInput = true;
   /** Synchronous callbacks after state commit; exceptions propagate without rollback. */
   onSelect: ((row: Row) => void) | undefined;
   onCancel: (() => void) | undefined;
@@ -312,15 +315,23 @@ export class SelectTable<Row> implements Component {
       this.moveBy(-1);
     } else if (kb.matches(data, "tui.select.down")) {
       this.moveBy(1);
-    } else if (kb.matches(data, "tui.select.pageUp")) {
-      this.pageUp();
-    } else if (kb.matches(data, "tui.select.pageDown")) {
-      this.pageDown();
-    } else if (kb.matches(data, "tui.select.confirm")) {
-      const selected = this.filtered[this.index];
-      if (selected && this.matchesRenderedSelection()) this.onSelect?.(selected.row);
-    } else if (kb.matches(data, "tui.select.cancel")) {
-      this.onCancel?.();
+    } else {
+      const pageIndex = getSelectPageIndex(
+        kb,
+        data,
+        this.index,
+        this.filtered.length,
+        this.rowCapacity(),
+      );
+      if (pageIndex !== undefined) {
+        // A cleared selection starts at the first row, as programmatic navigation does.
+        this.moveTo(this.index < 0 ? 0 : pageIndex);
+      } else if (kb.matches(data, "tui.select.confirm")) {
+        const selected = this.filtered[this.index];
+        if (selected && this.matchesRenderedSelection()) this.onSelect?.(selected.row);
+      } else if (kb.matches(data, "tui.select.cancel")) {
+        this.onCancel?.();
+      }
     }
   };
 

@@ -1,4 +1,4 @@
-# Tool-result table recipe (Pi 1.1.0)
+# Tool-result table recipe (Pi 1.5.0)
 
 This opt-in adapter restyles **list results of the installed Pi `todo` example**.
 It adds no agent-facing tool and changes neither execution nor model content.
@@ -17,11 +17,11 @@ pi --no-extensions \
 
 From a consumer project with the local tarball installed in
 `node_modules/@local/pi-table`, the library is already built. The examples need
-Pi coding-agent/TUI 1.1.0 or newer; install Pi locally if needed, then run from
+Pi coding-agent/TUI 1.5.0 or newer; install Pi locally if needed, then run from
 the consumer project root:
 
 ```sh
-npm install --save-dev @earendil-works/pi-coding-agent@1.1.0
+npm install --save-dev @earendil-works/pi-coding-agent@1.5.0
 npx pi --no-extensions \
   --extension ./node_modules/@earendil-works/pi-coding-agent/examples/extensions/todo.ts \
   --extension ./node_modules/@local/pi-table/examples/tool-result.ts
@@ -46,7 +46,8 @@ and explicit newlines are retained. Table windows include only **whole rows**:
 a wrapped todo that cannot fit is omitted entirely, even if it is the first row.
 The preview can therefore leave some or all of its data-line budget unused.
 When todos remain, a muted `... (N more todos, ctrl+o to expand)` footer
-uses `keyHint("app.tools.expand", "to expand")` to follow Pi's configured binding.
+uses the renderer's injected `context.keyHint("app.tools.expand", "to expand")`
+to follow Pi's configured binding, even when the extension has its own Pi dependency.
 The count is omitted dataset rows, not physical lines. Small results that fit
 and empty results have no omission/shortening footer.
 
@@ -67,7 +68,7 @@ if (end < total) {
     truncateToWidth(
       theme.fg(
         "muted",
-        `... (${total - end} more todos, ${keyHint("app.tools.expand", "to expand")})`,
+        `... (${total - end} more todos, ${context.keyHint("app.tools.expand", "to expand")})`,
       ),
       width,
     ),

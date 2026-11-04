@@ -31,49 +31,52 @@ export default function styledSpansExample(pi: ExtensionAPI): void {
     description: "Semantic prefixes and literal, case-insensitive search highlighting",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return;
-      await ctx.ui.custom<void>((tui, _theme, _keys, done) => {
-        const input = new Input({ prompt: "Highlight: ", placeholder: "type a title fragment" });
-        input.focused = true;
-        let query = "";
-        const table = new Table<Issue>({
-          columns: [
-            {
-              id: "title",
-              header: "Issue",
-              value: row => titleSpans(row, query),
-              compare: (a, b) => a.title.localeCompare(b.title),
+      await ctx.ui.custom<void>(
+        (tui, _theme, _keys, done) => {
+          const input = new Input({ prompt: "Highlight: ", placeholder: "type a title fragment" });
+          input.focused = true;
+          let query = "";
+          const table = new Table<Issue>({
+            columns: [
+              {
+                id: "title",
+                header: "Issue",
+                value: row => titleSpans(row, query),
+                compare: (a, b) => a.title.localeCompare(b.title),
+              },
+            ],
+            rows: [
+              { title: "Build semantic spans", working: true },
+              { title: "Search titles without precolored data", working: false },
+            ],
+            theme: issueTheme(() => ctx.ui.theme),
+          });
+          return {
+            render: width => [
+              ...input.render(width),
+              ...table.render(width),
+              "Esc: close · matches ignore case",
+            ],
+            handleInput: data => {
+              if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
+                done();
+                return;
+              }
+              input.handleInput(data);
+              query = input.getValue();
+              // The accessor closes over query: invalidate cached layout after it changes.
+              table.invalidate();
+              tui.requestRender();
             },
-          ],
-          rows: [
-            { title: "Build semantic spans", working: true },
-            { title: "Search titles without precolored data", working: false },
-          ],
-          theme: issueTheme(() => ctx.ui.theme),
-        });
-        return {
-          render: width => [
-            ...input.render(width),
-            ...table.render(width),
-            "Esc: close · matches ignore case",
-          ],
-          handleInput: data => {
-            if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
-              done();
-              return;
-            }
-            input.handleInput(data);
-            query = input.getValue();
-            // The accessor closes over query: invalidate cached layout after it changes.
-            table.invalidate();
-            tui.requestRender();
-          },
-          invalidate: () => {
-            input.invalidate();
-            // Host theme changes invalidate styling; callbacks read the live theme.
-            table.invalidate();
-          },
-        };
-      });
+            invalidate: () => {
+              input.invalidate();
+              // Host theme changes invalidate styling; callbacks read the live theme.
+              table.invalidate();
+            },
+          };
+        },
+        { blocked: { kind: "question", message: "Highlight issue titles" } },
+      );
     },
   });
 }

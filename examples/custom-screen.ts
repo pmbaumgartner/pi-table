@@ -94,6 +94,7 @@ export function createTaskPicker(
     tui.requestRender();
   };
   return {
+    capturesViewportInput: table.capturesViewportInput,
     get focused() {
       return table.focused;
     },

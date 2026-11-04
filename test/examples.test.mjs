@@ -36,7 +36,8 @@ test("semantic-span example recomputes source matches and resolves replaced live
     get theme() {
       return { style: text => text, fg: (_token, text) => `\x1b[${color}m${text}\x1b[39m` };
     },
-    custom: factory => {
+    custom: (factory, options) => {
+      assert.deepEqual(options.blocked, { kind: "question", message: "Highlight issue titles" });
       component = factory({ requestRender: () => redraws++ }, plainTheme, {}, () => {
         closed = true;
       });
@@ -462,6 +463,7 @@ test("picker preserves task identity through sorting, refresh and width-only res
 test("picker delegates focus and navigation and closes only once on cancellation or disposal", t => {
   initPickerHost(t);
   const { picker, results, output } = pickerFixture();
+  assert.equal(picker.capturesViewportInput, true);
   picker.focused = false;
   assert.equal(output().split("\n").at(-3).trim(), "", "unfocused input has no actionable hints");
   picker.handleInput("\x1b[B");

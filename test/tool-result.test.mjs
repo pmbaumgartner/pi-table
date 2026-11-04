@@ -26,7 +26,7 @@ const todos = Array.from({ length: 8 }, (_, i) => ({
 }));
 const details = { action: "list", todos };
 const view = (d = details, expanded = false, partial = false, failed = false, fallback = "") =>
-  todoResultView(d, expanded, partial, failed, theme, fallback);
+  todoResultView(d, expanded, partial, failed, theme, fallback, keyHint);
 const plainLines = (component, width = 80) => component.render(width).map(stripTerminalSequences);
 const plain = (component, width = 80) => plainLines(component, width).join("\n");
 
@@ -80,9 +80,28 @@ test("oversized todos stay whole and remaining-row counts refresh on resize", ()
   assert.equal((expanded.match(/界/g) ?? []).length, 800);
 });
 
-test("expand hint follows the configured host binding", t => {
-  installTestKeybindings(t, bindings, { "app.tools.expand": "ctrl+e" });
-  assert.match(plain(view()), /ctrl\+e to expand/);
+test("registered renderer uses host expansion hints independently of module bindings", () => {
+  let resolve;
+  extension({
+    registerToolRenderer: fn => {
+      resolve = fn;
+    },
+  });
+  const renderer = resolve("todo", () => undefined);
+  const component = renderer.renderResult(
+    { details, content: [] },
+    { expanded: false, isPartial: false },
+    theme,
+    {
+      args: { action: "list" },
+      isError: false,
+      keyHint: (action, label) => {
+        assert.equal(action, "app.tools.expand");
+        return `ctrl+e ${label}`;
+      },
+    },
+  );
+  assert.match(plain(component), /ctrl\+e to expand/);
 });
 
 test("short and empty results have no false omission or shortening notices in either mode", () => {
@@ -150,7 +169,7 @@ test("resize, cache and invalidation preserve width bounds and refresh themed ce
         return `${color}${text}\x1b[39m`;
       },
     };
-    const component = todoResultView(details, expanded, false, false, activeTheme, "");
+    const component = todoResultView(details, expanded, false, false, activeTheme, "", keyHint);
     for (const width of [120, 80, 60, 40, 39, 28, 27, 9, 2, 0, 28, 40, 80]) {
       const lines = component.render(width);
       assertLinesWithinWidth(lines, Math.min(100, width));
@@ -180,14 +199,15 @@ test("partial and failed results keep honest states and show failure text in bot
       true,
       theme,
       "Execution failed\nTry again",
+      keyHint,
     );
     assert.match(plain(unavailable), /Failed.*counts unavailable/);
     assert.match(plain(unavailable), /Execution failed *\nTry again/);
     assert.match(plain(view({ action: "list", todos: [], error: "Denied" }, expanded)), /Denied/);
   }
   const fallback = "failure\n".repeat(10) + "last detail";
-  const collapsed = todoResultView(undefined, false, false, true, theme, fallback);
-  const expanded = todoResultView(undefined, true, false, true, theme, fallback);
+  const collapsed = todoResultView(undefined, false, false, true, theme, fallback, keyHint);
+  const expanded = todoResultView(undefined, true, false, true, theme, fallback, keyHint);
   assert.match(plain(collapsed), /6 more lines/);
   assert.match(plain(expanded), /last detail/);
 });
@@ -211,7 +231,7 @@ test("registered renderer validates details and delegates other tools and action
         { details: d, content: [{ type: "text", text: "Unstructured fallback" }] },
         { expanded: true, isPartial: false },
         theme,
-        { args: { action }, isError: false, toolCallId: "c" },
+        { args: { action }, isError: false, toolCallId: "c", keyHint },
       ),
     );
   assert.equal(render({ action: "add", todos }, "add"), "existing");

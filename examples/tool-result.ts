@@ -1,5 +1,5 @@
 import {
-  keyHint,
+  type KeybindingHints,
   type ExtensionAPI,
   type Theme,
   type ToolRenderers,
@@ -56,6 +56,7 @@ export function todoResultView(
   failed: boolean,
   theme: Theme,
   fallback: string,
+  keyHint: KeybindingHints["keyHint"],
 ): Component {
   const rows = d?.todos ?? [];
   const resultState = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
@@ -153,6 +154,7 @@ export default function (pi: ExtensionAPI) {
             .filter(c => c.type === "text")
             .map(c => c.text)
             .join("\n"),
+          (action, label) => context.keyHint(action, label),
         );
       },
     };
