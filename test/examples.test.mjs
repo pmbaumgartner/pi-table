@@ -5,6 +5,7 @@ import {
   CURSOR_MARKER,
   KeybindingsManager,
   TUI_KEYBINDINGS,
+  TuiAltScreen,
   stripTerminalSequences,
 } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -646,4 +647,141 @@ test("picker responsive minima include its selection gutter", () => {
       width < 24,
     );
   }
+});
+
+function pickerMouse(type, x, y, extra = {}) {
+  return {
+    type,
+    button: "left",
+    x,
+    y,
+    screenX: x + 7,
+    screenY: y + 3,
+    width: 80,
+    height: 18,
+    shift: false,
+    alt: false,
+    ctrl: false,
+    ...extra,
+  };
+}
+
+test("picker routes offset row clicks without repaint and forwards host focus", () => {
+  initPickerHost();
+  const { picker, results } = pickerFixture();
+  picker.focused = false;
+  const lines = picker.render(80).map(stripTerminalSequences);
+  assert.ok(lines.some(line => line.includes(CURSOR_MARKER)) === false);
+  const y = lines.findIndex(line => line.includes("Task 03"));
+  assert.ok(y > 5);
+  assert.deepEqual(picker.handleMouse(pickerMouse("press", 1, y)), { handled: true, focus: true });
+  picker.focused = true; // Pi focuses the delegating wrapper from the result.
+  assert.equal(picker.focused, true);
+  assert.ok(picker.render(80).some(line => line.includes(CURSOR_MARKER)));
+  // A second target exercises press/click without any intervening render.
+  const nextY = lines.findIndex(line => line.includes("Task 04"));
+  picker.handleMouse(pickerMouse("press", 1, nextY));
+  assert.equal(picker.handleMouse(pickerMouse("click", 1, nextY)).handled, true);
+  assert.deepEqual(results, [screenTasks()[3]]);
+  assert.equal(picker.handleMouse(pickerMouse("press", 1, y)), undefined);
+});
+
+test("picker routes wheel results and ignores framing and outside hits", () => {
+  initPickerHost();
+  const { picker, output, results } = pickerFixture();
+  const lines = output().split("\n");
+  const y = lines.findIndex(line => line.includes("Task 02"));
+  for (const [x, row] of [
+    [0, y],
+    [80, y],
+    [1, 0],
+    [1, 4],
+    [1, 5],
+    [1, lines.length - 1],
+  ]) {
+    assert.equal(picker.handleMouse(pickerMouse("press", x, row)), undefined);
+  }
+  const result = picker.handleMouse(pickerMouse("wheel", 1, y, { button: "none", wheelDelta: 1 }));
+  assert.equal(result.handled, true);
+  assert.notEqual(result.render, false);
+  assert.match(output(), /→ Task 02/);
+  picker.handleInput("\r");
+  assert.deepEqual(results, [screenTasks()[1]]);
+});
+
+test("picker clears mouse routing in recovery, zero width and disposal", () => {
+  initPickerHost();
+  const terminal = { rows: 20 };
+  const { picker, output, results } = pickerFixture(screenTasks(), terminal);
+  const y = output()
+    .split("\n")
+    .findIndex(line => line.includes("Task 02"));
+  const press = () => picker.handleMouse(pickerMouse("press", 1, y));
+  terminal.rows = 10;
+  assert.equal(press(), undefined, "current terminal height blocks stale routing before render");
+  output();
+  terminal.rows = 20;
+  assert.equal(press(), undefined);
+  output();
+  assert.equal(press().handled, true);
+  picker.render(0);
+  assert.equal(press(), undefined);
+  output();
+  picker.dispose();
+  assert.equal(press(), undefined);
+  picker.render(80);
+  assert.equal(press(), undefined);
+  assert.deepEqual(results, []);
+});
+
+test("fullscreen dispatch reaches the composed picker for wheel, focus and same-frame clicks", t => {
+  initPickerHost();
+  let input;
+  const terminal = {
+    columns: 80,
+    rows: 24,
+    kittyProtocolActive: false,
+    start: onInput => {
+      input = onInput;
+    },
+    stop() {},
+    write() {},
+    hideCursor() {},
+    showCursor() {},
+  };
+  const tui = new TuiAltScreen(terminal);
+  t.after(() => tui.stop());
+  const chosen = [];
+  const tasks = screenTasks();
+  const picker = createTaskPicker(
+    tui,
+    () => plainTheme,
+    new KeybindingsManager(TUI_KEYBINDINGS),
+    row => chosen.push(row),
+    tasks,
+  );
+  picker.focused = false;
+  const render = picker.render;
+  let renders = 0;
+  picker.render = width => {
+    renders++;
+    return render(width);
+  };
+  tui.setLayoutRoot(picker);
+  tui.start();
+  tui.renderNow();
+  const screen = () => tui.getScreenLines().map(stripTerminalSequences);
+  const wheelY = screen().findIndex(line => line.includes("Task 02"));
+  input(`\x1b[<65;2;${wheelY + 1}M`);
+  tui.renderNow();
+  assert.ok(screen().some(line => /•.*Task 02/.test(line)));
+  const clickY = screen().findIndex(line => line.includes("Task 04"));
+  assert.ok(clickY > 0);
+  const painted = renders;
+  input(`\x1b[<0;2;${clickY + 1}M`);
+  assert.equal(picker.focused, true, "the host applies focus to the wrapper and its children");
+  assert.deepEqual(chosen, []);
+  input(`\x1b[<0;2;${clickY + 1}m`);
+  assert.equal(renders, painted, "press/release/click run before the scheduled repaint");
+  assert.deepEqual(chosen, [tasks[3]]);
 });

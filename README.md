@@ -110,6 +110,13 @@ export default function (pi: ExtensionAPI) {
           });
           return {
             capturesViewportInput: picker.capturesViewportInput,
+            get focused() {
+              return picker.focused;
+            },
+            set focused(value: boolean) {
+              picker.focused = value;
+            },
+            handleMouse: picker.handleMouse,
             render: width => picker.render(width),
             handleInput: data => {
               picker.handleInput(data);
@@ -130,7 +137,8 @@ export default function (pi: ExtensionAPI) {
 ```
 
 `Table` and `SelectTable` support extracting or directly forwarding `render`,
-`measure` and `invalidate`; `SelectTable.handleInput` is also bound to its instance.
+`measure` and `invalidate`; `SelectTable.handleInput` and `handleMouse` are also bound
+to their instance.
 For example, `{ render: picker.render, invalidate: picker.invalidate }` needs no
 arrow wrappers. Call setters and other state-management methods on the instance.
 Keep wrappers when adding host behavior, as above: forwarding callbacks does not
@@ -138,8 +146,18 @@ schedule redraws or refresh themes automatically. Inline interactions awaiting a
 pass `blocked: { kind: "question", message: "Choose a task" }` to `ctx.ui.custom()`
 so supporting terminals report Pi as waiting. Overlays do not use this option.
 
+Mouse dispatch is fullscreen-only; regular mode leaves the mouse to the terminal.
+Forward `handleMouse` and the `focused` getter/setter through wrappers so host focus
+reaches the picker. Return the child's `TuiMouseEventResult` unchanged: Pi uses its
+handled/focus/render flags for propagation, focus and redraws. Unlike keyboard input,
+mouse forwarding does not need an unconditional `requestRender()`. Composed screens
+must translate events into the child's last-rendered rectangle and reject outside hits;
+see `examples/custom-screen.ts`. Do not enable terminal mouse modes yourself.
+
 `SelectTable` keeps selection visible, wraps up/down navigation and clamps page
-moves. It renders single-line, ellipsized rows behind a two-cell _selection gutter_
+moves. Left press selects a visible data row; click confirms that pressed row, even
+if no redraw occurred between press and click. Wheel navigation clamps one row at
+a time. Chrome, fill and notices are not row targets. It renders single-line, ellipsized rows behind a two-cell _selection gutter_
 (`→ ` or `• `), so table content is two cells narrower than the render width.
 `maxHeight` is the picker's _line budget_: it covers the table _chrome_ (headers,
 borders and header separator), data rows (or the empty message), and the position
@@ -262,7 +280,7 @@ compiled module can resolve its own pi-tui copy, whose module-global bindings do
 not include the user's configuration.
 Optional synchronous callbacks are `onSelect(row)`, `onCancel()` and
 `onSelectionChange(row | null)`; they can also be assigned as properties.
-Confirm fires `onSelect` only when the current selection has the same ID and row
+Keyboard confirm fires `onSelect` only when the current selection has the same ID and row
 reference as the selected data row visible in the most recent successful `render()`.
 The initial selection and selection changes from row updates, filtering, `select`
 or navigation must be rendered before confirmation. Replacing a row object, even
@@ -272,6 +290,9 @@ confirmation guard until a later render shows the selected row again. Shrinking
 the line budget below one row disables confirmation immediately, even before
 rendering. `measure()` does not set the confirmation guard. In-place row mutations are not
 detected; replace row objects when updating actionable data.
+Mouse confirmation instead validates the pressed visible row's ID and reference
+against the last-rendered hit map and current data. It can explicitly confirm a
+visible row without first painting that row as selected; the keyboard guard is unchanged.
 
 `onRemoved: "neighbor" | "clear"` controls selection when `setRows` or `setFilter`
 removes the selected ID. The default, `"neighbor"`, selects the row at the old
@@ -302,9 +323,9 @@ updates and reordering.
 - `setMaxHeight(lines)` resizes the entire component's line budget, preserving selection
   and recalculating row capacity and paging after resizing, row updates or filtering.
   Screens reserve only their own framing/input/hints, not table chrome.
-- `render(width)`, `measure(width)`, `handleInput(data)`, `invalidate()`,
-  `setColumns(columns)` and `setTheme(tableTheme, selectTheme?)` support integration.
-- `focused = false` quiets the selection marker and disables input.
+- `render(width)`, `measure(width)`, `handleInput(data)`, `handleMouse(event)`,
+  `invalidate()`, `setColumns(columns)` and `setTheme(tableTheme, selectTheme?)` support integration.
+- `focused = false` quiets the selection marker and disables keyboard input; a mouse press can request focus.
 - `capturesViewportInput = true` keeps fullscreen page keys with the focused picker
   rather than scrolling the transcript. Forward this property through custom-screen wrappers.
 - Cell theme context includes `selected` (row selection, even when unfocused) and
@@ -312,8 +333,8 @@ updates and reordering.
   style selection in every column when cell colors override `selectedText`.
 - `getNavigationState()` exposes `canMoveUp`, `canMoveDown`, `canPageUp`,
   `canPageDown`, `canConfirm` and `hasMoreRows` for screen-owned hints.
-  `canConfirm` includes the confirmation guard as well as focus and height;
-  query it after rendering the table to reflect that render.
+  `canConfirm` describes keyboard confirmation, including its guard, focus and height;
+  query it after rendering the table to reflect that render. Mouse confirmation targets a visible row explicitly.
 
 `sortRows(rows, columns, { columnId, direction })` returns a stable sorted copy
 using the column's required `compare` callback. Direction is `"ascending"` or

@@ -12,6 +12,7 @@ import {
   visibleWidth,
   type KeybindingsManager,
   type TUI,
+  type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 import { SelectTable, sortRows } from "@local/pi-table";
 import { taskColumnDefinitions, taskTheme, type Task } from "./task-table.js";
@@ -35,6 +36,7 @@ export function createTaskPicker(
   initialRows: readonly Task[] = screenTasks(),
 ) {
   let closed = false;
+  let tableRegion: { x: number; y: number; width: number; height: number } | undefined;
   let rows = initialRows;
   let descending = false;
   const input = new Input({ prompt: "Filter: ", placeholder: "type to filter" });
@@ -109,7 +111,8 @@ export function createTaskPicker(
     },
     updateRows,
     render(width: number) {
-      if (width <= 0) return [];
+      tableRegion = undefined;
+      if (closed || width <= 0) return [];
       const contentWidth = Math.max(0, width - 1);
       if ((tui.terminal?.rows ?? 20) < 14) {
         const keys = keybindings.getKeys("tui.select.cancel");
@@ -154,6 +157,9 @@ export function createTaskPicker(
         ),
       );
       const tableLines = table.render(contentWidth);
+      if (contentWidth > 0 && tableLines.length > 0) {
+        tableRegion = { x: 1, y: heading.length, width: contentWidth, height: tableLines.length };
+      }
       const state = table.getNavigationState();
       const controls: { text: string; priority: number }[] = [];
       const hint = (action: (typeof selectActions)[number], label: string, priority: number) => {
@@ -199,6 +205,24 @@ export function createTaskPicker(
     invalidate() {
       if (!closed) table.invalidate();
     },
+    handleMouse(event: TuiMouseEvent) {
+      const region = tableRegion;
+      if (closed || (tui.terminal?.rows ?? 20) < 14 || !region) return;
+      if (
+        event.x < region.x ||
+        event.x >= region.x + region.width ||
+        event.y < region.y ||
+        event.y >= region.y + region.height
+      )
+        return;
+      return table.handleMouse({
+        ...event,
+        x: event.x - region.x,
+        y: event.y - region.y,
+        width: region.width,
+        height: region.height,
+      });
+    },
     handleInput(data: string) {
       if (closed || !table.focused) return;
       if ((tui.terminal?.rows ?? 20) < 14) {
@@ -226,6 +250,7 @@ export function createTaskPicker(
       tui.requestRender();
     },
     dispose() {
+      tableRegion = undefined;
       closed = true;
     },
   };

@@ -40,6 +40,20 @@ const make = (options = {}) =>
     ...options,
   });
 const plain = (picker, width = 80) => picker.render(width).map(stripTerminalSequences);
+const mouse = (type, y, extra = {}) => ({
+  type,
+  button: type === "wheel" ? "none" : "left",
+  x: 3,
+  y,
+  screenX: 3,
+  screenY: y,
+  width: 80,
+  height: 20,
+  shift: false,
+  alt: false,
+  ctrl: false,
+  ...extra,
+});
 
 test("picker metadata never invokes table or selection styling after updates", () => {
   const calls = new Set();
@@ -632,6 +646,245 @@ test("renders without a visible selected row disarm confirmation until visible a
     plain(picker);
     picker.handleInput("\r");
     assert.deepEqual(chosen, [rows[0]]);
+  }
+});
+
+test("mouse press and click confirm a visible row without repainting or arming keyboard confirm", () => {
+  const changes = [],
+    chosen = [];
+  const picker = make({
+    onSelectionChange: row => changes.push(row),
+    onSelect: row => chosen.push(row),
+  });
+  plain(picker);
+  picker.focused = false;
+  const { handleMouse } = picker;
+  assert.deepEqual(handleMouse(mouse("press", 2)), { handled: true, focus: true });
+  assert.equal(picker.getSelected(), rows[1]);
+  assert.deepEqual(chosen, []);
+  picker.focused = true; // The host applies the focus request.
+  handleMouse(mouse("release", 2));
+  assert.deepEqual(handleMouse(mouse("click", 2)), { handled: true });
+  assert.deepEqual(changes, [rows[1]]);
+  assert.deepEqual(chosen, [rows[1]]);
+  assert.equal(picker.getNavigationState().canConfirm, false);
+  picker.handleInput("\r");
+  assert.deepEqual(chosen, [rows[1]], "mouse confirmation does not arm keyboard confirmation");
+  plain(picker);
+  picker.handleInput("\r");
+  assert.deepEqual(chosen, [rows[1], rows[1]]);
+});
+
+test("mouse targets painted identities through sorting and latches the pressed row across repaint", () => {
+  const chosen = [];
+  const picker = make({ onSelect: row => chosen.push(row) });
+  plain(picker);
+  picker.setRows([...rows].reverse());
+  picker.handleMouse(mouse("click", 2));
+  assert.deepEqual(chosen, [rows[1]], "the painted second row is b, not the new index's f");
+
+  picker.setRows(rows);
+  picker.select("a");
+  plain(picker);
+  picker.handleMouse(mouse("press", 2));
+  picker.setRows([rows[1], rows[0], ...rows.slice(2)]);
+  assert.match(plain(picker)[2], /a/); // Now a is under the pointer, but b was pressed.
+  picker.handleMouse(mouse("click", 2));
+  assert.deepEqual(chosen, [rows[1], rows[1]]);
+
+  picker.setRows(rows);
+  picker.select("g");
+  plain(picker);
+  picker.handleMouse(mouse("click", 2));
+  assert.deepEqual(
+    chosen,
+    [rows[1], rows[1], rows[5]],
+    "scrolled hits use the painted window offset",
+  );
+});
+
+test("mouse never confirms replaced or filtered-out painted entries", () => {
+  for (const update of [
+    picker => picker.setRows(rows.map(row => ({ ...row }))),
+    picker => picker.setFilter(row => row.id !== "b"),
+  ]) {
+    const chosen = [];
+    const picker = make({ onSelect: row => chosen.push(row) });
+    plain(picker);
+    picker.handleMouse(mouse("press", 2));
+    update(picker);
+    picker.handleMouse(mouse("click", 2));
+    assert.deepEqual(chosen, []);
+    picker.handleMouse(mouse("click", 2));
+    assert.deepEqual(chosen, [], "a standalone click must also reject stale painted entries");
+  }
+  const chosen = [];
+  const picker = make({ onSelect: row => chosen.push(row) });
+  plain(picker);
+  picker.handleMouse(mouse("press", 2));
+  picker.render(0); // A temporary blank frame must not forget which identity was pressed.
+  picker.setRows(rows.map(row => ({ ...row })));
+  plain(picker);
+  picker.handleMouse(mouse("click", 2));
+  assert.deepEqual(chosen, [], "a repaint must not substitute the pressed row's replacement");
+});
+
+test("rejected mouse presses cannot retarget their clicks after repaint", () => {
+  const chosen = [];
+  const stale = make({ onSelect: row => chosen.push(row) });
+  plain(stale);
+  stale.setRows(rows.map(row => ({ ...row })));
+  assert.equal(stale.handleMouse(mouse("press", 2)), undefined);
+  plain(stale);
+  stale.handleMouse(mouse("release", 2));
+  stale.handleMouse(mouse("click", 2));
+  assert.deepEqual(chosen, [], "the rejected old row is not its newly painted replacement");
+
+  const chrome = make({ onSelect: row => chosen.push(row) });
+  plain(chrome);
+  assert.equal(chrome.handleMouse(mouse("press", 0)), undefined);
+  chrome.updatePresentation({ showHeader: false });
+  plain(chrome);
+  chrome.handleMouse(mouse("release", 0));
+  chrome.handleMouse(mouse("click", 0));
+  assert.deepEqual(
+    chosen,
+    [],
+    "a press on the old header cannot activate a newly painted data row",
+  );
+});
+
+test("mouse revalidates confirmation after synchronous selection callbacks", () => {
+  for (const update of [
+    picker => picker.setRows(rows.map(row => ({ ...row }))),
+    picker => picker.setMaxHeight(0),
+    picker => picker.render(0),
+  ]) {
+    const chosen = [];
+    const picker = make({ onSelect: row => chosen.push(row) });
+    plain(picker);
+    picker.onSelectionChange = () => {
+      picker.onSelectionChange = undefined;
+      update(picker);
+    };
+    picker.handleMouse(mouse("click", 2));
+    assert.deepEqual(chosen, []);
+  }
+});
+
+test("mouse press recovers the targeted cleared selection; wheel starts at the first filtered row", () => {
+  const chosen = [];
+  const picker = make({ onRemoved: "clear", onSelect: row => chosen.push(row) });
+  picker.setFilter(row => row.id !== "a");
+  assert.equal(picker.getSelected(), null);
+  plain(picker);
+  picker.handleMouse(mouse("press", 2));
+  picker.handleMouse(mouse("click", 2));
+  assert.deepEqual(chosen, [rows[2]]);
+  picker.setFilter(row => row.id >= "e");
+  assert.equal(picker.getSelected(), null);
+  plain(picker);
+  assert.deepEqual(picker.handleMouse(mouse("wheel", 1, { wheelDelta: -3 })), {
+    handled: true,
+    render: true,
+  });
+  assert.equal(picker.getSelected(), rows[4]);
+  assert.deepEqual(picker.handleMouse(mouse("wheel", 1, { wheelDelta: -1 })), {
+    handled: true,
+    render: false,
+  });
+  picker.handleMouse(mouse("wheel", 1, { wheelDelta: 5 }));
+  assert.equal(picker.getSelected(), rows[5], "each wheel event moves exactly one row");
+  picker.handleMouse(mouse("wheel", 1, { wheelDelta: 1 }));
+  assert.equal(picker.getSelected(), rows[6]);
+  assert.deepEqual(picker.handleMouse(mouse("wheel", 1, { wheelDelta: 1 })), {
+    handled: true,
+    render: false,
+  });
+});
+
+test("wheel requests repaint even when selection callbacks reorder or clear rows", () => {
+  const picker = make();
+  plain(picker);
+  picker.onSelectionChange = () => picker.setRows([rows[1], rows[0], ...rows.slice(2)]);
+  assert.deepEqual(picker.handleMouse(mouse("wheel", 1, { wheelDelta: 1 })), {
+    handled: true,
+    render: true,
+  });
+  assert.equal(picker.getSelected(), rows[1]);
+  assert.match(plain(picker)[1], /→.*bb/);
+
+  const cleared = make({ onRemoved: "clear" });
+  cleared.setFilter(row => row.id !== "a");
+  plain(cleared);
+  cleared.onSelectionChange = () => {
+    cleared.onSelectionChange = undefined;
+    cleared.setRows([]);
+  };
+  assert.deepEqual(cleared.handleMouse(mouse("wheel", 1, { wheelDelta: 1 })), {
+    handled: true,
+    render: true,
+  });
+  assert.equal(cleared.getSelected(), null);
+});
+
+test("mouse ignores header/border/position/fill lines and out-of-bounds hits", () => {
+  const chosen = [];
+  const picker = make({
+    border: "rounded",
+    maxHeight: 9,
+    fill: true,
+    onSelect: row => chosen.push(row),
+  });
+  const lines = plain(picker);
+  const firstRow = lines.findIndex(line => line.startsWith("→ "));
+  for (let y = 0; y < lines.length; y++) {
+    if (y >= firstRow && y < firstRow + 3) continue;
+    assert.equal(picker.handleMouse(mouse("press", y)), undefined);
+    assert.equal(picker.handleMouse(mouse("click", y)), undefined);
+  }
+  for (const event of [
+    mouse("click", firstRow, { x: -1 }),
+    mouse("click", firstRow, { x: 80 }),
+    mouse("click", -1),
+    mouse("click", lines.length),
+    mouse("move", firstRow + 1),
+    mouse("click", firstRow + 1, { button: "right" }),
+  ])
+    assert.equal(picker.handleMouse(event), undefined);
+  assert.deepEqual(chosen, []);
+  picker.handleMouse(mouse("click", firstRow + 1));
+  assert.deepEqual(chosen, [rows[1]]);
+});
+
+test("mouse hit maps clear on non-data renders and zero-capacity budgets disable stale input", () => {
+  for (const hide of [
+    picker => picker.render(0),
+    picker => picker.render(2),
+    picker => picker.render(3),
+    picker => picker.setMaxHeight(0),
+    picker => {
+      picker.setRows([]);
+      plain(picker);
+    },
+    picker => {
+      picker.setColumns([]);
+      plain(picker);
+    },
+  ]) {
+    const chosen = [];
+    const picker = make({
+      columns: [{ ...columns[0], minWidth: 4 }],
+      onSelect: row => chosen.push(row),
+    });
+    plain(picker);
+    picker.handleMouse(mouse("press", 2));
+    hide(picker);
+    picker.handleMouse(mouse("click", 2));
+    const selected = picker.getSelected();
+    picker.handleMouse(mouse("wheel", 1, { wheelDelta: 1 }));
+    assert.equal(picker.getSelected(), selected);
+    assert.deepEqual(chosen, []);
   }
 });
 

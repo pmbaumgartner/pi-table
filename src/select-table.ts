@@ -4,6 +4,8 @@ import {
   type Component,
   type KeybindingsManager,
   type SelectListTheme,
+  type TuiMouseEvent,
+  type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { normalizeCellText, singleLineCell } from "./cell-text.js";
 import { Table } from "./table.js";
@@ -25,7 +27,7 @@ export type SelectTableOptions<Row> = Omit<TableOptions<Row>, "window" | "showRo
   selectTheme: SelectListTheme;
   /** The manager injected by ctx.ui.custom(), so input follows the user's configured bindings. */
   keybindings: KeybindingsManager;
-  /** Confirm only the same ID and row reference shown selected in the last successful render. */
+  /** Confirm a rendered ID and row reference: selected for keyboard, explicitly targeted for mouse. */
   onSelect?: (row: Row) => void;
   onCancel?: () => void;
   onSelectionChange?: (row: Row | null) => void;
@@ -55,6 +57,10 @@ export class SelectTable<Row> implements Component {
   private filter: ((row: Row) => boolean) | undefined;
   private index = -1;
   private renderedSelection: Entry<Row> | undefined;
+  private renderedRows:
+    { firstLine: number; entries: Entry<Row>[]; width: number; height: number } | undefined;
+  /** Null records a rejected press, preventing its click from falling back to a new row. */
+  private mousePressed: Entry<Row> | null | undefined;
   private selectionCleared = false;
   private offset = 0;
   private columns: readonly TableColumn<Row>[];
@@ -334,6 +340,63 @@ export class SelectTable<Row> implements Component {
     }
   };
 
+  private isRenderedEntry(target: Entry<Row>): boolean {
+    return (
+      this.renderedRows?.entries.some(
+        entry => entry.id === target.id && entry.row === target.row,
+      ) ?? false
+    );
+  }
+
+  /** Fullscreen mouse input targets painted identities, independently of keyboard confirmation. */
+  handleMouse = (event: TuiMouseEvent): TuiMouseEventResult | undefined => {
+    const rendered = this.renderedRows;
+    const active =
+      rendered !== undefined &&
+      this.rowCapacity() > 0 &&
+      event.x >= 0 &&
+      event.x < rendered.width &&
+      event.y >= 0 &&
+      event.y < rendered.height;
+    const press = event.type === "press" && event.button === "left";
+    const click = event.type === "click" && event.button === "left";
+    const hit = active ? rendered.entries[event.y - rendered.firstLine] : undefined;
+    const target = click && this.mousePressed !== undefined ? this.mousePressed : hit;
+    // Even a rejected press belongs to this gesture; a repaint must not retarget its click.
+    if (press) this.mousePressed = hit ?? null;
+    if (click) this.mousePressed = undefined;
+    if (!active) return undefined;
+    if (event.type === "wheel" && event.wheelDelta) {
+      const delta = event.wheelDelta < 0 ? -1 : 1;
+      // Capture movement before synchronous callbacks can reorder or clear the rows.
+      const render =
+        this.filtered.length > 0 &&
+        (this.index < 0 || (delta < 0 ? this.index > 0 : this.index < this.filtered.length - 1));
+      this.moveBy(delta, { wrap: false });
+      return { handled: true, render };
+    }
+    if ((!press && !click) || !hit || !target) return undefined;
+    // A repaint may move the pressed row. Never substitute the row now under the pointer.
+    if (!this.isRenderedEntry(target)) return undefined;
+    const index = this.filtered.findIndex(
+      entry => entry.id === target.id && entry.row === target.row,
+    );
+    if (index < 0) return undefined;
+    this.moveTo(index);
+    if (press) return { handled: true, focus: true };
+    // Selection callbacks can synchronously replace/filter rows or shrink the budget.
+    const selected = this.filtered[this.index];
+    if (
+      selected?.id === target.id &&
+      selected.row === target.row &&
+      this.rowCapacity() > 0 &&
+      this.isRenderedEntry(target)
+    ) {
+      this.onSelect?.(target.row);
+    }
+    return { handled: true };
+  };
+
   /** Styling-free full-dataset metadata query using render's gutter; never sets the confirmation guard. */
   measure = (width: number) => {
     if (!Number.isSafeInteger(width) || width < 0) {
@@ -354,6 +417,7 @@ export class SelectTable<Row> implements Component {
       throw new RangeError("SelectTable render width must be a nonnegative safe integer.");
     }
     this.renderedSelection = undefined;
+    this.renderedRows = undefined;
     const count = this.rowCapacity();
     if (width === 0 || count === 0) return [];
     let renderedSelection: Entry<Row> | undefined;
@@ -369,6 +433,7 @@ export class SelectTable<Row> implements Component {
     });
     const contentWidth = Math.max(0, width - 2);
     const window = this.table.getWindow(contentWidth);
+    const renderedEntries = this.filtered.slice(window.start, window.end);
     const lines = this.table.render(contentWidth).map((line, lineIndex) => {
       const rowIndex = window.start + lineIndex - chrome.firstDataLine;
       const selected =
@@ -394,6 +459,14 @@ export class SelectTable<Row> implements Component {
       );
     }
     this.renderedSelection = renderedSelection;
+    if (window.status === "ready" && window.end > window.start) {
+      this.renderedRows = {
+        firstLine: chrome.firstDataLine,
+        entries: renderedEntries,
+        width,
+        height: lines.length,
+      };
+    }
     return lines;
   };
 
