@@ -10,6 +10,9 @@
     "table",
     "typescript"
   ],
+  "pi": {
+    "image": "https://raw.githubusercontent.com/pmbaumgartner/pi-table/main/media/custom-screen.gif"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/pmbaumgartner/pi-table.git"
@@ -35,7 +38,10 @@
   "files": [
     "dist",
     "README.md",
-    "examples"
+    "examples",
+    "media/*.gif",
+    "media/*.png",
+    "media/pi-agent/themes/midnight.json"
   ],
   "sideEffects": false,
   "scripts": {
