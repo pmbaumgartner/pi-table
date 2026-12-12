@@ -2,11 +2,11 @@
 
 Composable TypeScript tables and single-row pickers for Pi extension UIs.
 
+![Filter 24 CI jobs to nine tests, select failed run 4841 and keep it selected while sorting by duration](media/custom-screen.gif)
+
 - `Table` is a responsive, content-sized table for widgets, screens and tool results.
 - `SelectTable` is a single-row picker built on `Table`, driven by Pi's keybindings and mouse.
 - `sortRows` and `matchSpans` are pure helpers for sorting and search highlighting.
-
-![Searching, switching views and sorting CI jobs in the examples/custom-screen.ts browser](media/custom-screen.gif)
 
 ## Install
 
@@ -30,8 +30,6 @@ the copies under `node_modules/@pmbaumgartner/pi-table/examples/`.
 | `examples/custom-screen.ts` | `/table-screen`                                     | Framed jobs browser: search, views, sorting and mouse |
 | `examples/tool-result.ts`   | Load with Pi's `todo.ts`, then ask Pi to list todos | Collapsed and expanded tool-result table previews     |
 
-Both job examples share formatting, sample data and a theme from `examples/jobs.ts`.
-
 ```sh
 pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
 pi --no-extensions \
@@ -39,16 +37,22 @@ pi --no-extensions \
   --extension ./examples/tool-result.ts
 ```
 
-In `/table-screen`, type a job, branch or run number to filter. With the default
-keys, Tab cycles through All, Active (running or queued) and Failed. Ctrl+S
-switches between newest and slowest. Enter selects the highlighted run. Escape
-clears a query before closing. Search takes priority over printable navigation
-and selection shortcuts such as `j` and `k`. Configured cancel keys still close
-the browser.
+Try the opening demo with `/table-screen`. Type `test`, press **↓** to highlight the failed
+run, then press **Ctrl+S** to put the slowest tests first. Run **4841** stays selected.
+Press **Ctrl+S** again to restore newest first. Each sparkline shows that job's previous
+eight durations, oldest first, scaled to its own range.
+
+Search by job, branch or run number. With the default keys, **Tab** cycles through
+All, Active (running or queued) and Failed. **Enter** selects the highlighted run.
+**Esc** clears a query before closing. Search takes priority over printable navigation
+and selection shortcuts such as `j` and `k`. Configured cancel keys still work.
+
+Both job examples share formatting and sample data from `examples/jobs.ts` and follow
+your Pi theme. The screenshots use [Midnight](media/pi-agent/themes/midnight.json).
 
 ## Widget
 
-![The examples/widget.ts live pipeline above Pi's editor](media/widget.gif)
+![Six jobs build, test and deploy a search preview while a draft stays in Pi's editor](media/widget.gif)
 
 The pipeline demo shows all six jobs when at least 75 columns and 20 rows are
 available. In smaller terminals it summarizes completed jobs and shows up to
@@ -215,7 +219,7 @@ render width every time. Its `status` is `"ready"`, `"too-narrow"` or `"blank"`
 (zero width or no columns). To scroll, use `start` as the next `offset`.
 `examples/tool-result.ts` applies this to a collapsible tool-result renderer:
 
-![A collapsed todo list from examples/tool-result.ts, with a wrapped row and a "3 more" footer](media/tool-result.png)
+![Pi's search preview checklist shows the complete two-line focus bug and a Ctrl+O hint for three more todos](media/tool-result.png)
 
 ### Picker height and selection
 
@@ -393,15 +397,23 @@ All option, theme, measurement and window types are exported, including `TableCo
 npm ci
 npm run check       # format, lint, typecheck and tests
 npm pack --dry-run  # inspect the package contents
-npm run media       # regenerate media/ screenshots; needs `brew install vhs`
+npm run media       # rebuild the two GIFs and two PNGs with Rex
 ```
+
+### README captures
+
+Run `npm run media` on macOS or Linux with the [Rex CLI](https://www.superlogical.com/rex/docs)
+on your path (tested with Rex 1.0.1). The command takes about 30 seconds.
+It needs no attached client, model credentials or separate image tools.
+
+`media/capture.mjs` drives the bundled examples in disposable Rex sessions. Each runs
+Pi offline in a temporary home seeded from `media/pi-agent/`. The checklist replays
+a recorded session. The runner checks the terminal size and waits for the expected
+text before saving each styled frame. The widget plays faster in the GIF.
+
+### Release
 
 To release, run `npm version patch` (or `minor`), which commits and tags the new
 version, then `git push --follow-tags`. The tag starts `.github/workflows/publish.yml`,
 which runs the checks, publishes to npm through trusted publishing and then creates
 the matching GitHub release, so no npm token or local `npm publish` is needed.
-
-The `media/*.tape` scripts run Pi through `media/pi.sh` with a throwaway, offline
-agent directory seeded from `media/pi-agent/`, so they never use your credentials,
-settings or sessions. The tool-result shot replays a recorded session instead of
-calling a model.

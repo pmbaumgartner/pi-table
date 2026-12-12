@@ -86,20 +86,18 @@ export function pipelineView(theme: () => JobsTheme, terminal?: { rows: number }
   const heading = (width: number, more: number) => {
     const passed = rows.filter(job => job.status === "passed").length;
     const extra = width < 26 ? ` +${more}` : ` · ${more} more`;
-    const counts = `${passed}/${rows.length} passed${more ? extra : ""}`;
+    const counts =
+      theme().fg("success", `${passed}/${rows.length} passed`) +
+      (more ? theme().fg("muted", extra) : "");
     const name = width >= 36 ? "Pipeline #4845" : "#4845";
     const left =
       theme().style(name, { fg: "accent", bold: true }) +
-      (width >= 60 ? theme().fg("muted", " · feat/live") : "");
+      (width >= 60 ? theme().fg("muted", ` · ${rows[0]?.branch}`) : "");
     const gap = width - visibleWidth(left) - visibleWidth(counts);
-    if (gap < 2) return truncateToWidth(theme().fg("muted", counts), width);
+    if (gap < 2) return truncateToWidth(counts, width);
     const elapsed = ` · ${formatDuration(pipelineElapsed(tick))}`;
-    const right = gap >= visibleWidth(elapsed) + 2 ? counts + elapsed : counts;
-    return (
-      left +
-      " ".repeat(width - visibleWidth(left) - visibleWidth(right)) +
-      theme().fg("muted", right)
-    );
+    const time = gap >= visibleWidth(elapsed) + 2 ? theme().fg("muted", elapsed) : "";
+    return left + " ".repeat(gap - visibleWidth(time)) + counts + time;
   };
   const component: Component = {
     render: available => {

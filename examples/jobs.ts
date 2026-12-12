@@ -17,6 +17,8 @@ export interface Job {
   seconds: number;
   /** Minutes since the job started, for the relative "Started" column. */
   startedAgo: number;
+  /** Durations of the previous eight runs, oldest first, in seconds. */
+  history?: readonly number[];
   /** 0–1 completion, shown by the pipeline widget. */
   progress?: number;
 }
@@ -53,7 +55,7 @@ function searchable(text: string, query: string, base?: string): CellSpan[] {
 /** Stage prefix and name as spans, so search can highlight either part. */
 export function jobSpans(job: Job, query = ""): CellSpan[] {
   return [
-    ...searchable(job.stage, query, "stage"),
+    ...searchable(job.stage.padEnd(6), query, "stage"),
     { text: " · ", token: "stage" },
     ...searchable(job.name, query),
   ];
@@ -69,8 +71,19 @@ export function matchesJob(job: Job, query: string): boolean {
 }
 
 /**
- * Columns for the jobs browser. Lower priorities hide first on narrow screens: Started,
- * then Branch and Duration. Compact rows omit the stage to keep run IDs and names readable.
+ * Scale each job's history to its own range. Leave the top two eighths blank
+ * so the bars don't touch the sparkline in the row above.
+ */
+function trend(seconds: readonly number[]): string {
+  if (!seconds.length) return "";
+  const min = Math.min(...seconds);
+  const range = Math.max(1, Math.max(...seconds) - min);
+  return seconds.map(value => "▁▂▃▄▅▆"[Math.round((5 * (value - min)) / range)]).join("");
+}
+
+/**
+ * Narrow screens hide Trend first, then Started, Branch and Duration.
+ * Compact rows omit the stage to keep run IDs and names readable.
  */
 export function jobColumns({
   query = "",
@@ -116,6 +129,12 @@ export function jobColumns({
       priority: 4,
     },
     {
+      id: "trend",
+      header: "Trend",
+      value: job => trend(job.history ?? []),
+      width: 8,
+    },
+    {
       id: "duration",
       header: `Time${arrow("slowest")}`,
       label: "Duration",
@@ -150,18 +169,23 @@ export function jobTheme(theme: () => JobsTheme): TableTheme<Job> {
     border: text => theme().fg("border", text),
     emptyText: text => theme().fg("muted", text),
     cell: (text, { columnId, selected, focused }) => {
-      if (selected && focused) return theme().fg("accent", text);
+      if (columnId === "trend") return theme().fg("syntaxFunction", text);
+      if (selected && focused) return theme().fg("text", text);
       return columnId === "started" ? theme().fg("muted", text) : text;
     },
     span: (text, token, { selected, focused }) => {
       const active = theme();
-      if (token === "match")
-        return active.style(text, { fg: "searchMatchText", bg: "searchMatchBg", underline: true });
+      if (token === "match") {
+        // Keep the selection background uninterrupted through a highlighted match.
+        return selected && focused
+          ? active.style(text, { fg: "warning", bold: true, underline: true })
+          : active.style(text, { fg: "searchMatchText", bg: "searchMatchBg", underline: true });
+      }
       if (token && token in statusColors) return active.fg(statusColors[token as JobStatus], text);
       if (token?.startsWith("bar-"))
         return active.fg(statusColors[token.slice(4) as JobStatus], text);
-      if (token === "track") return active.fg("dim", text);
-      if (selected && focused) return active.fg("accent", text);
+      if (token === "track") return active.fg("scrollbarTrack", text);
+      if (selected && focused) return active.style(text, { fg: "text", bold: true });
       if (token === "stage" || token === "muted") return active.fg("muted", text);
       return text; // Unstyled text, generated padding and unknown tokens.
     },
@@ -170,33 +194,34 @@ export function jobTheme(theme: () => JobsTheme): TableTheme<Job> {
 
 /** A realistic mix of runs for the jobs browser. */
 export function sampleJobs(): Job[] {
-  const runs: [string, string, string, JobStatus, number, number][] = [
-    ["test", "integration (pg 17)", "feat/live", "running", 48, 1],
-    ["build", "docs site", "feat/live", "running", 31, 1],
-    ["deploy", "preview environment", "feat/live", "queued", 0, 0],
-    ["test", "unit (node 24)", "fix/ellipsis", "failed", 92, 4],
-    ["lint", "eslint + prettier", "fix/ellipsis", "passed", 23, 5],
-    ["build", "compile (node 24)", "fix/ellipsis", "passed", 64, 6],
-    ["test", "unit (node 24)", "main", "passed", 88, 12],
-    ["test", "integration (pg 17)", "main", "passed", 251, 13],
-    ["build", "compile (node 24)", "main", "passed", 61, 14],
-    ["release", "publish to npm", "main", "running", 17, 0],
-    ["test", "snapshot (unicode)", "feat/badges", "failed", 137, 22],
-    ["lint", "typecheck", "feat/badges", "passed", 41, 23],
-    ["build", "compile (node 24)", "feat/badges", "passed", 66, 24],
-    ["test", "unit (node 22)", "chore/pi-tui", "passed", 95, 38],
-    ["lint", "eslint + prettier", "chore/pi-tui", "passed", 21, 39],
-    ["build", "compile (node 22)", "chore/pi-tui", "passed", 59, 40],
-    ["bench", "render 10k rows", "perf/layout", "passed", 312, 55],
-    ["test", "unit (node 24)", "perf/layout", "passed", 90, 58],
-    ["build", "compile (node 24)", "perf/layout", "passed", 63, 59],
-    ["deploy", "docs to pages", "main", "passed", 44, 70],
-    ["test", "integration (sqlite)", "main", "passed", 133, 72],
-    ["lint", "eslint + prettier", "main", "passed", 24, 73],
-    ["test", "e2e (fullscreen)", "feat/mouse", "failed", 208, 95],
-    ["build", "compile (node 24)", "feat/mouse", "passed", 62, 97],
+  // prettier-ignore
+  const runs: [string, string, string, JobStatus, number, number, number[]][] = [
+    ["test", "Postgres 17", "feat/search", "running", 48, 1, [145, 101, 127, 206, 164, 189, 251, 141]],
+    ["build", "docs site", "feat/search", "running", 31, 1, [23, 19, 32, 24, 26, 17, 14, 16]],
+    ["deploy", "preview environment", "feat/search", "queued", 0, 0, [53, 49, 71, 44, 39, 36, 40, 27]],
+    ["test", "unit (Node 24)", "fix/ellipsis", "failed", 92, 4, [89, 87, 96, 91, 140, 118, 169, 194]],
+    ["lint", "ESLint + Prettier", "fix/ellipsis", "passed", 23, 5, [17, 24, 35, 31, 19, 27, 14, 22]],
+    ["build", "CLI bundle", "fix/ellipsis", "passed", 64, 6, [62, 54, 53, 72, 64, 102, 67, 61]],
+    ["test", "unit (Node 25)", "main", "passed", 88, 12, [84, 112, 76, 89, 93, 70, 78, 86]],
+    ["test", "browser matrix", "main", "passed", 251, 13, [109, 80, 87, 95, 163, 227, 231, 236]],
+    ["build", "Linux arm64", "main", "passed", 61, 14, [91, 86, 68, 79, 68, 51, 66, 64]],
+    ["release", "publish to npm", "main", "running", 17, 0, [23, 43, 24, 28, 32, 28, 17, 21]],
+    ["test", "Unicode snapshots", "feat/emoji", "failed", 137, 22, [54, 85, 108, 93, 134, 115, 186, 165]],
+    ["lint", "typecheck", "feat/emoji", "passed", 41, 23, [41, 35, 46, 57, 29, 26, 33, 41]],
+    ["build", "compile (Node 24)", "feat/emoji", "passed", 66, 24, [62, 68, 75, 61, 55, 43, 56, 73]],
+    ["test", "unit (Windows)", "chore/pi-tui", "passed", 95, 38, [110, 114, 93, 89, 56, 61, 70, 89]],
+    ["lint", "ESLint + Prettier", "chore/pi-tui", "passed", 21, 39, [20, 24, 21, 35, 30, 19, 17, 23]],
+    ["build", "compile (Node 24)", "chore/pi-tui", "passed", 59, 40, [58, 54, 53, 46, 87, 76, 62, 57]],
+    ["bench", "render 10k rows", "perf/layout", "passed", 312, 55, [432, 381, 388, 316, 323, 291, 314, 310]],
+    ["test", "unit (macOS)", "perf/layout", "passed", 90, 58, [98, 127, 83, 86, 72, 53, 99, 92]],
+    ["build", "compile (Node 24)", "perf/layout", "passed", 63, 59, [56, 70, 64, 51, 62, 78, 66, 61]],
+    ["deploy", "docs to pages", "main", "passed", 44, 70, [49, 58, 33, 47, 54, 33, 38, 42]],
+    ["test", "SQLite WAL", "main", "passed", 133, 72, [102, 141, 132, 83, 77, 97, 80, 91]],
+    ["lint", "ESLint + Prettier", "main", "passed", 24, 73, [18, 26, 19, 40, 32, 23, 22, 25]],
+    ["test", "fullscreen E2E", "feat/mouse", "failed", 208, 95, [74, 64, 99, 121, 99, 83, 155, 210]],
+    ["build", "compile (Node 24)", "feat/mouse", "passed", 62, 97, [75, 47, 64, 80, 67, 49, 57, 59]],
   ];
-  return runs.map(([stage, name, branch, status, seconds, startedAgo], index) => ({
+  return runs.map(([stage, name, branch, status, seconds, startedAgo, history], index) => ({
     id: 4844 - index,
     stage,
     name,
@@ -204,14 +229,15 @@ export function sampleJobs(): Job[] {
     status,
     seconds,
     startedAgo,
+    history,
   }));
 }
 
 const pipeline: { stage: string; name: string; start: number; ticks: number }[] = [
-  { stage: "build", name: "compile (node 24)", start: 0, ticks: 5 },
-  { stage: "lint", name: "eslint + prettier", start: 0, ticks: 3 },
-  { stage: "test", name: "unit (node 24)", start: 5, ticks: 6 },
-  { stage: "test", name: "integration (pg 17)", start: 5, ticks: 9 },
+  { stage: "build", name: "compile (Node 24)", start: 0, ticks: 5 },
+  { stage: "lint", name: "ESLint + Prettier", start: 0, ticks: 3 },
+  { stage: "test", name: "unit (Node 25)", start: 5, ticks: 6 },
+  { stage: "test", name: "Postgres 17", start: 5, ticks: 9 },
   { stage: "build", name: "docs site", start: 5, ticks: 4 },
   { stage: "deploy", name: "preview environment", start: 14, ticks: 4 },
 ];
@@ -235,9 +261,9 @@ export function pipelineAt(tick: number): Job[] {
       id: 4845 + index,
       stage: job.stage,
       name: job.name,
-      branch: "feat/live",
+      branch: "feat/search",
       status,
-      seconds: elapsed * 13 + (elapsed ? index * 3 : 0),
+      seconds: elapsed * 13,
       startedAgo: 0,
       progress: elapsed / job.ticks,
     };

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { createJiti } from "jiti";
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { keyHint, keyText, initTheme } from "@earendil-works/pi-coding-agent";
 import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 import { installTestKeybindings } from "./helpers/select-fixtures.mjs";
 initTheme("dark", false);
 const bindings = {
+  ...TUI_KEYBINDINGS,
   "app.tools.expand": { defaultKeys: "ctrl+o", description: "Toggle tool output" },
 };
 installTestKeybindings({ after }, bindings);
@@ -42,7 +43,7 @@ test("collapsed outcome and whole-row preview use Pi's exact remaining-todo hint
     // Two complete two-line todos fit; the unused fifth line cannot fit the next todo.
     const visibleTodos = Math.floor(previewLineLimit / 2);
     const limit = 2 + visibleTodos * 2; // summary and table header
-    assert.match(collapsed[0], /Todos list: Done · 8 todos · 3 done/);
+    assert.equal(collapsed[0], "8 todos · 3 done · 5 open");
     assert.match(collapsed[1], /ID.*Todo.*State/);
     assert.deepEqual(collapsed.slice(0, limit), expanded.slice(0, limit));
     assert.equal(collapsed.length, limit + 1);

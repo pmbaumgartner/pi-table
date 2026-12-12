@@ -5,7 +5,7 @@ import {
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
-import { Table, type TableColumn } from "@pmbaumgartner/pi-table";
+import { Table, type TableColumn, type TableTheme } from "@pmbaumgartner/pi-table";
 
 // Restyles list results of Pi's examples/extensions/todo.ts as a table; other actions
 // and tools keep their existing renderer. No tool execution or result rewriting: the
@@ -77,11 +77,14 @@ class TodoResultView implements Component {
     theme: this.tableTheme(),
   });
 
-  private tableTheme() {
+  private tableTheme(): TableTheme<Todo> {
     return {
       header: (text: string) => this.input.theme.style(text, { bold: true }),
       border: (text: string) => this.input.theme.fg("border", text),
-      cell: (text: string) => this.input.theme.fg("toolOutput", text),
+      cell: (text, { columnId, row }) => {
+        if (columnId === "done") return this.input.theme.fg(row.done ? "success" : "warning", text);
+        return this.input.theme.fg(columnId === "text" && !row.done ? "text" : "toolOutput", text);
+      },
     };
   }
 
@@ -109,7 +112,11 @@ class TodoResultView implements Component {
     const { d, expanded, partial, failed, theme, fallback, keyHint } = this.input;
     const rows = d?.todos ?? [];
     const resultState = failed || d?.error ? "Failed" : partial ? "Updating" : "Done";
-    const summary = `Todos list: ${resultState} · ${rows.length} todos · ${rows.filter(row => row.done).length} done`;
+    const done = rows.filter(row => row.done).length;
+    const counts = d
+      ? `${rows.length} todos · ${done} done · ${rows.length - done} open`
+      : "counts unavailable";
+    const summary = resultState === "Done" && d ? counts : `${resultState} · ${counts}`;
     const width = Math.min(100, available);
     if (width <= 0) return [];
     const line = (text: string) => truncateToWidth(text, width);
@@ -121,12 +128,7 @@ class TodoResultView implements Component {
       return line(theme.fg("muted", footer));
     };
     const lines = [
-      line(
-        theme.fg(
-          resultState === "Failed" ? "error" : partial ? "warning" : "success",
-          d ? summary : `Todos list: ${resultState} · counts unavailable`,
-        ),
-      ),
+      line(theme.fg(resultState === "Failed" ? "error" : partial ? "warning" : "success", summary)),
     ];
     if (failed || d?.error || !d) {
       const errorLines = new Text(

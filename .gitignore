@@ -4,7 +4,6 @@ dist/
 coverage/
 *.tgz
 *.tsbuildinfo
-media/.pi-agent/
 
 # Local logs and environment secrets
 *.log

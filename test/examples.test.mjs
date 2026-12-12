@@ -82,10 +82,21 @@ test("job columns hide lowest priority first, keep the job name, and restore on 
     order.push(...hidden.filter(label => !order.includes(label)));
     const lines = table.render(width);
     assertLinesWithinWidth(lines, width);
-    assert.match(plain(lines).join("\n"), /test · /);
+    assert.match(plain(lines).join("\n"), /test +· /);
   }
-  assert.deepEqual(order, ["Started", "Branch", "Duration", "Run", "Status"]);
+  assert.deepEqual(order, ["Trend", "Started", "Branch", "Duration", "Run", "Status"]);
   assert.deepEqual(table.render(120), wide);
+});
+
+test("job trends use each row's own range and leave space between sparklines", () => {
+  const column = jobColumns().find(column => column.id === "trend");
+  const jobs = sampleJobs();
+  for (const job of jobs) assert.match(column.value(job), /^[▁▂▃▄▅▆]{8}$/);
+  const trend = history => column.value({ ...jobs[0], history });
+  assert.equal(trend([10, 20, 60, 40]), "▁▂▆▄");
+  assert.equal(trend([1, 2, 6, 4]), "▁▂▆▄");
+  assert.equal(trend([20, 20, 20]), "▁▁▁");
+  assert.equal(trend([]), "");
 });
 
 test("search highlights matching spans in every searchable column without moving layout", () => {
@@ -119,10 +130,11 @@ test("search highlights matching spans in every searchable column without moving
 test("pipeline widget fills its width, advances live rows and caps reading width", () => {
   const view = pipelineView(() => plainTheme);
   let lines = plain(view.component.render(100));
-  assert.match(lines[0], /^Pipeline #4845 · feat\/live {2,}0\/6 passed · 0s$/);
+  assert.match(lines[0], /^Pipeline #4845 · feat\/search {2,}0\/6 passed · 0s$/);
   assert.match(lines[1], /^Job +Status +Progress +Duration$/);
   for (const line of lines.slice(0, 2)) assert.equal(visibleWidth(line), 100);
-  assert.match(lines[2], /^build · compile \(node 24\) +• running +─+ +0s$/);
+  assert.match(lines[2], /^build +· compile \(Node 24\) +• running +─+ +0s$/);
+  assert.equal(view.component.render(80).length, 8, "no job wraps at 80 columns");
   for (let tick = 0; tick < 14; tick++) view.advance();
   lines = plain(view.component.render(100));
   assert.match(lines[0], /5\/6 passed · 3m 02s$/);
@@ -177,7 +189,7 @@ test("live widget batches redraws and stops on replacement, clear, disposal and 
   };
   const ctx = { mode: "tui", ui };
   const show = commands.get("table-demo");
-  const compile = /compile \(node 24\) +• running +━*─+ +(\d+)s/;
+  const compile = /compile \(Node 24\) +• running +━*─+ +(\d+)s/;
   await show("", ctx);
   assert.equal(compile.exec(text(component))?.[1], "0");
   t.mock.timers.tick(1000);
@@ -319,7 +331,7 @@ test("browser fills a framed panel with counts, views and state-aware hints", ()
       );
       assert.equal(hints.includes("ctrl+s sort"), width === 90);
       assert.equal(
-        content.includes("Hidden: Branch · Started · widen to show".padEnd(width - 6)),
+        content.includes("Hidden: Branch · Trend · Started · widen to show".padEnd(width - 6)),
         width === 60,
       );
     }
@@ -346,13 +358,13 @@ test("narrow panels retain run IDs and the search cursor or pause for resize", (
     const lines = browser.render(width);
     assertLinesWithinWidth(lines, width);
     assert.ok(lines.some(line => line.includes(CURSOR_MARKER)));
-    assert.match(plain(lines).join("\n"), /→ 4841 +unit \(node 24\)/);
+    assert.match(plain(lines).join("\n"), /→ 4841 +unit \(Node 24\)/);
   }
   assert.match(output(21), /close/);
   browser.handleInput("\x1b[B");
   browser.handleInput("\r");
   assert.deepEqual(results, []);
-  assert.match(output(36), /→ 4841 +unit \(node 24\)/);
+  assert.match(output(36), /→ 4841 +unit \(Node 24\)/);
 });
 
 test("printable selection keys stay available to search, including Kitty input", () => {
@@ -677,8 +689,9 @@ test("resizing an open overlay restores columns and keeps search and selection v
     assertLinesWithinWidth(lines, columns);
     const text = lines.join("\n");
     assert.match(text, /Search: unit/);
-    assert.match(text, /→ 4838 +(?:test · )?unit \(node 24\).*✓ passed/);
-    if (columns >= 120) assert.match(text, /Job +Branch +Status +Time +Started/);
+    assert.match(text, /→ 4838 +(?:test +· )?unit \(Node 25\).*✓ passed/);
+    if (columns === 40) assert.match(text, /4 columns hidden/);
+    if (columns >= 120) assert.match(text, /Job +Branch +Status +Trend +Time +Started/);
   }
   const row = rowY(screen(), 4841);
   const click = x => {
@@ -690,7 +703,7 @@ test("resizing an open overlay restores columns and keeps search and selection v
   assert.match(screen().join("\n"), /→ 4838 /);
   click(screen()[row].indexOf("4841"));
   await pending;
-  assert.deepEqual(notifications, ["Selected #4841 test · unit (node 24)"]);
+  assert.deepEqual(notifications, ["Selected #4841 test · unit (Node 24)"]);
 });
 
 test("fullscreen dispatch reaches the framed browser for wheel, focus and same-frame clicks", t => {

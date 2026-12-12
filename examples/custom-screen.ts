@@ -101,8 +101,12 @@ export function createJobBrowser(
     getRowId: job => String(job.id),
     keybindings,
     theme: jobTheme(theme),
-    // Selected text color comes from jobTheme, so status colors survive selection.
-    selectTheme: { ...getSelectListTheme(), selectedText: text => text },
+    // Highlight the whole row, including the gaps, without overriding status colors.
+    selectTheme: {
+      ...getSelectListTheme(),
+      selectedPrefix: text => theme().style(text, { fg: "accent", bg: "selectedBg", bold: true }),
+      selectedText: text => theme().style(text, { bg: "selectedBg" }),
+    },
     onSelect: job => finish(job),
     onCancel: () => finish(undefined),
   });
@@ -137,7 +141,9 @@ export function createJobBrowser(
     const failed = count("failed");
     const total = compact ? "" : `${rows.length} jobs · `;
     const right =
-      t.fg("muted", `${total}${count("running")} running · `) +
+      t.fg("muted", total) +
+      t.fg("warning", `${count("running")} running`) +
+      t.fg("muted", " · ") +
       t.fg(failed ? "error" : "muted", `${failed} failed`);
     const gap = width - visibleWidth(left) - visibleWidth(right);
     return truncateToWidth(gap >= 2 ? left + " ".repeat(gap) + right : `${left}  ${right}`, width);
@@ -146,7 +152,7 @@ export function createJobBrowser(
     const t = theme();
     const tabs = views
       .map(name =>
-        name === view ? t.style(`[${name}]`, { fg: "accent", bold: true }) : t.fg("dim", name),
+        name === view ? t.style(`[${name}]`, { fg: "accent", bold: true }) : t.fg("muted", name),
       )
       .join("  ");
     const search = t.fg("muted", "Search: ");
@@ -242,8 +248,14 @@ export function createJobBrowser(
       const hidden = table.measure(inner).hiddenColumns;
       const names = hidden.map(column => (compact ? column.header : column.label)).join(" · ");
       const suffix = compact ? "" : " · widen to show";
+      const detail = `Hidden: ${names}${suffix}`;
       const notice = hidden.length
-        ? [truncateToWidth(theme().fg("muted", `Hidden: ${names}${suffix}`), inner)]
+        ? [
+            theme().fg(
+              "muted",
+              visibleWidth(detail) <= inner ? detail : `${hidden.length} columns hidden`,
+            ),
+          ]
         : [];
       const frameLines = 2 + 2 * padY;
       table.setMaxHeight(Math.max(0, height - frameLines - fixedLines - notice.length));
