@@ -20,11 +20,11 @@ import {
   type JobsTheme,
 } from "./jobs.js";
 
-const views = ["All", "Running", "Failed"] as const;
+const views = ["All", "Active", "Failed"] as const;
 type View = (typeof views)[number];
 const inView = (job: Job, view: View) =>
   view === "All" ||
-  (view === "Running"
+  (view === "Active"
     ? job.status === "running" || job.status === "queued"
     : job.status === "failed");
 
@@ -36,10 +36,13 @@ const selectActions = [
   "tui.select.confirm",
   "tui.select.cancel",
 ] as const;
+type SelectAction = (typeof selectActions)[number];
+const printable = (key: string) => /^(?:shift\+)?(?:space|.)$/iu.test(key);
 
-/** Terminal rows below which the browser shows a resize/cancel view instead of a table. */
+/** Leave room for a run number, a job name and a way to close the browser. */
+const minimumWidth = 25;
 const minimumRows = 14;
-/** Heading, controls and the blank line above the table; blank line and hints below it. */
+/** Three lines above the table, plus a blank line and hints below it. */
 const fixedLines = 5;
 
 type Region = { x: number; y: number; width: number; height: number };
@@ -65,6 +68,8 @@ export function createJobBrowser(
   let rows = initialRows;
   let view: View = "All";
   let sort: JobSort = "newest";
+  let compact = false;
+  let tooNarrow = false;
   let tableRegion: Region | undefined;
   const input = new Input({
     prompt: "",
@@ -88,7 +93,7 @@ export function createJobBrowser(
   const table = new SelectTable<Job>({
     columns: jobColumns(),
     rows: ordered(),
-    maxHeight: terminalRows() - fixedLines, // Refined for the frame and notice on render.
+    maxHeight: Math.max(0, terminalRows() - fixedLines),
     fill: true,
     showPosition: false,
     padding: 2,
@@ -101,13 +106,19 @@ export function createJobBrowser(
     onSelect: job => finish(job),
     onCancel: () => finish(undefined),
   });
+  // Keep printable navigation and confirmation keys available to search. Pi's Input
+  // itself reserves cancel bindings, which must still let the user leave the browser.
+  const selectionKeys = (action: SelectAction) => {
+    const keys = keybindings.getKeys(action);
+    return action === "tui.select.cancel" ? keys : keys.filter(key => !printable(key));
+  };
   const unbound = (data: string) =>
-    !selectActions.some(action => keybindings.matches(data, action));
+    !selectActions.some(action => selectionKeys(action).some(key => matchesKey(data, key)));
   const canSort = () => rows.length > 1 && unbound("\x13");
   const canSwitchView = () => unbound("\t");
   const refresh = () => {
     const search = query();
-    table.setColumns(jobColumns({ query: search, sort }));
+    table.setColumns(jobColumns({ query: search, sort, compact }));
     table.setFilter(job => inView(job, view) && (!search || matchesJob(job, search)));
   };
   const updateRows = (next: readonly Job[]) => {
@@ -120,10 +131,13 @@ export function createJobBrowser(
   const heading = (width: number) => {
     const t = theme();
     const count = (status: Job["status"]) => rows.filter(job => job.status === status).length;
-    const left = t.style("CI jobs", { fg: "accent", bold: true }) + t.fg("muted", " · pi-table");
+    const left =
+      t.style("CI jobs", { fg: "accent", bold: true }) +
+      (compact ? "" : t.fg("muted", " · pi-table"));
     const failed = count("failed");
+    const total = compact ? "" : `${rows.length} jobs · `;
     const right =
-      t.fg("muted", `${rows.length} jobs · ${count("running")} running · `) +
+      t.fg("muted", `${total}${count("running")} running · `) +
       t.fg(failed ? "error" : "muted", `${failed} failed`);
     const gap = width - visibleWidth(left) - visibleWidth(right);
     return truncateToWidth(gap >= 2 ? left + " ".repeat(gap) + right : `${left}  ${right}`, width);
@@ -132,38 +146,42 @@ export function createJobBrowser(
     const t = theme();
     const tabs = views
       .map(name =>
-        name === view ? t.style(name, { fg: "accent", bold: true }) : t.fg("dim", name),
+        name === view ? t.style(`[${name}]`, { fg: "accent", bold: true }) : t.fg("dim", name),
       )
       .join("  ");
-    const prefix = `${tabs}    ${t.fg("muted", "Search: ")}`;
+    const search = t.fg("muted", "Search: ");
     const { total } = table.getPosition();
-    const count = query() || view !== "All" ? t.fg("muted", `  ${total}/${rows.length}`) : "";
+    const count =
+      compact || query() || view !== "All" ? t.fg("muted", `  ${total}/${rows.length}`) : "";
+    if (compact) {
+      const field = input.render(width - visibleWidth(search))[0] ?? "";
+      return [visibleWidth(tabs + count) <= width ? tabs + count : tabs, search + field];
+    }
+    const prefix = `${tabs}    ${search}`;
     const available = Math.max(1, width - visibleWidth(prefix) - visibleWidth(count));
     const field = Math.min(available, Math.max(18, visibleWidth(input.getValue()) + 1));
-    return truncateToWidth(prefix + (input.render(field)[0] ?? "") + count, width);
+    return [prefix + (input.render(field)[0] ?? "") + count, ""];
   };
   const hints = (width: number) => {
     const state = table.getNavigationState();
-    const keyHint = (action: (typeof selectActions)[number], label: string) => {
-      const keys = keybindings.getKeys(action);
-      return keys.length ? rawKeyHint(keys.join("/"), label) : undefined;
+    const keyHint = (action: SelectAction, label: string) => {
+      const keys = selectionKeys(action);
+      const key = compact ? keys[0]?.replace(/^escape$/, "esc") : keys.join("/");
+      return key ? rawKeyHint(key, label) : undefined;
     };
     const items: { text: string | undefined; priority: number }[] = [];
     if (table.focused) {
       if (state.canMoveUp || state.canMoveDown) {
-        const keys = [
-          ...keybindings.getKeys("tui.select.up"),
-          ...keybindings.getKeys("tui.select.down"),
-        ];
+        const keys = [...selectionKeys("tui.select.up"), ...selectionKeys("tui.select.down")];
         const text = keys.join("/").replace("up/down", "↑↓");
         items.push({ text: keys.length ? rawKeyHint(text, "move") : undefined, priority: 2 });
       }
       if (state.canConfirm)
-        items.push({ text: keyHint("tui.select.confirm", "open"), priority: 3 });
+        items.push({ text: keyHint("tui.select.confirm", "select"), priority: 3 });
       if (canSwitchView()) items.push({ text: rawKeyHint("tab", "view"), priority: 1 });
       if (canSort()) items.push({ text: rawKeyHint("ctrl+s", "sort"), priority: 0 });
       if (query() && keybindings.matches("\x1b", "tui.select.cancel")) {
-        items.push({ text: rawKeyHint("escape", "clear"), priority: 4 });
+        items.push({ text: rawKeyHint(compact ? "esc" : "escape", "clear"), priority: 4 });
       } else items.push({ text: keyHint("tui.select.cancel", "close"), priority: 4 });
     }
     // Shed the least important hints first, but display the rest in Pi order.
@@ -196,39 +214,50 @@ export function createJobBrowser(
       }
     },
     updateRows,
-    render(width: number): string[] {
+    render(available: number): string[] {
       tableRegion = undefined;
-      if (closed || width <= 0) return [];
-      const height = terminalRows() - 2; // The overlay keeps a one-row margin top and bottom.
-      if (terminalRows() < minimumRows) {
+      tooNarrow = available < minimumWidth;
+      if (closed || available <= 0) return [];
+      const height = Math.max(1, terminalRows() - 2); // One-row margin top and bottom.
+      if (tooNarrow || terminalRows() < minimumRows) {
         const keys = keybindings.getKeys("tui.select.cancel").join("/");
         const title = theme().style("CI jobs", { fg: "accent", bold: true });
-        return [
-          truncateToWidth(`${title} · enlarge terminal`, width),
-          ...(keys ? [truncateToWidth(rawKeyHint(keys, "close"), width)] : []),
-        ].slice(0, Math.max(0, height));
+        const lines = keys ? [truncateToWidth(rawKeyHint(keys, "close"), available)] : [];
+        if (lines.length < height)
+          lines.unshift(truncateToWidth(`${title} · enlarge terminal`, available));
+        return lines;
       }
-      const framed = width >= 12;
-      const inner = framed ? width - 6 : width;
-      const padY = framed && terminalRows() >= 18 ? 1 : 0;
+      // Let Pi resize the overlay and center a readable frame within very wide terminals.
+      const width = Math.min(120, available);
+      const offset = Math.floor((available - width) / 2);
+      const useCompact = width < 56; // Full heading needs 50 cells inside the padded frame.
+      if (compact !== useCompact) {
+        compact = useCompact;
+        table.updatePresentation({ padding: compact ? 1 : 2 });
+        table.setColumns(jobColumns({ query: query(), sort, compact }));
+      }
+      const padX = compact ? 1 : 2;
+      const inner = width - 2 * (1 + padX);
+      const padY = terminalRows() >= 18 ? 1 : 0;
       const hidden = table.measure(inner).hiddenColumns;
-      const names = hidden.map(column => column.label).join(" · ");
+      const names = hidden.map(column => (compact ? column.header : column.label)).join(" · ");
+      const suffix = compact ? "" : " · widen to show";
       const notice = hidden.length
-        ? [truncateToWidth(theme().fg("muted", `Hidden: ${names} · widen to show`), inner)]
+        ? [truncateToWidth(theme().fg("muted", `Hidden: ${names}${suffix}`), inner)]
         : [];
-      const frameLines = framed ? 2 + 2 * padY : 0;
+      const frameLines = 2 + 2 * padY;
       table.setMaxHeight(Math.max(0, height - frameLines - fixedLines - notice.length));
       const tableLines = table.render(inner);
-      const top = [heading(inner), controls(inner), ""];
+      const top = [heading(inner), ...controls(inner)];
       const content = [...top, ...tableLines, ...notice, "", hints(inner)];
       if (tableLines.length) {
-        const y = (framed ? 1 + padY : 0) + top.length;
-        tableRegion = { x: framed ? 3 : 0, y, width: inner, height: tableLines.length };
+        const y = 1 + padY + top.length;
+        tableRegion = { x: offset + 1 + padX, y, width: inner, height: tableLines.length };
       }
-      if (!framed) return content;
       const border = (text: string) => theme().fg("border", text);
+      const side = " ".repeat(padX);
       const pad = (text: string) =>
-        border("│") + "  " + truncateToWidth(text, inner, "...", true) + "  " + border("│");
+        border("│") + side + truncateToWidth(text, inner, "...", true) + side + border("│");
       const space = Array.from({ length: padY }, () => pad(""));
       return [
         border(`╭${"─".repeat(width - 2)}╮`),
@@ -236,7 +265,7 @@ export function createJobBrowser(
         ...content.map(pad),
         ...space,
         border(`╰${"─".repeat(width - 2)}╯`),
-      ];
+      ].map(line => " ".repeat(offset) + line);
     },
     invalidate() {
       if (!closed) {
@@ -264,7 +293,7 @@ export function createJobBrowser(
     },
     handleInput(data: string) {
       if (closed || !table.focused) return;
-      if (terminalRows() < minimumRows) {
+      if (tooNarrow || terminalRows() < minimumRows) {
         if (keybindings.matches(data, "tui.select.cancel")) finish(undefined);
         return;
       }
@@ -307,21 +336,12 @@ export default function customScreenExample(pi: ExtensionAPI): void {
         if (ctx.hasUI) ctx.ui.notify("/table-screen needs the terminal UI", "warning");
         return;
       }
-      let host: TUI | undefined;
       const chosen = await ctx.ui.custom<Job | undefined>(
-        (tui, _theme, keybindings, done) => {
-          host = tui;
-          return createJobBrowser(tui, () => ctx.ui.theme, keybindings, done);
-        },
+        (tui, _theme, keybindings, done) =>
+          createJobBrowser(tui, () => ctx.ui.theme, keybindings, done),
         {
           overlay: true,
-          // Cap reading width on very wide terminals; recomputed on resize.
-          overlayOptions: () => ({
-            anchor: "center",
-            width: Math.min(120, Math.floor((host?.terminal.columns ?? 100) * 0.9)),
-            maxHeight: "100%",
-            margin: 1,
-          }),
+          overlayOptions: { anchor: "center", width: "90%", maxHeight: "100%", margin: 1 },
         },
       );
       if (chosen) ctx.ui.notify(`Selected #${chosen.id} ${chosen.stage} · ${chosen.name}`, "info");

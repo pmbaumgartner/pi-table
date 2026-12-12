@@ -70,12 +70,13 @@ export function matchesJob(job: Job, query: string): boolean {
 
 /**
  * Columns for the jobs browser. Lower priorities hide first on narrow screens: Started,
- * then Branch, then Duration and the run number; the job name always stays.
+ * then Branch and Duration. Compact rows omit the stage to keep run IDs and names readable.
  */
 export function jobColumns({
   query = "",
   sort = "newest",
-}: { query?: string; sort?: JobSort } = {}): TableColumn<Job>[] {
+  compact = false,
+}: { query?: string; sort?: JobSort; compact?: boolean } = {}): TableColumn<Job>[] {
   const arrow = (column: JobSort) => (sort === column ? " ↓" : "");
   return [
     {
@@ -86,13 +87,13 @@ export function jobColumns({
       compare: (a, b) => a.id - b.id,
       shrink: false,
       grow: 0,
-      priority: 3,
+      priority: compact ? 4 : 3,
     },
     {
       id: "job",
       header: "Job",
-      value: job => jobSpans(job, query),
-      minWidth: 16,
+      value: job => (compact ? searchable(job.name, query) : jobSpans(job, query)),
+      minWidth: compact ? 14 : 16,
       maxWidth: 44,
       overflow: "ellipsis",
       priority: 5,

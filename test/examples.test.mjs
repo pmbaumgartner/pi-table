@@ -308,14 +308,14 @@ test("browser fills a framed panel with counts, views and state-aware hints", ()
       const padY = rows >= 18 ? 1 : 0;
       const content = inside(lines.join("\n")).slice(padY, lines.length - 2 - padY);
       assert.match(content[0], /^CI jobs · pi-table +24 jobs · 3 running · 3 failed$/);
-      assert.match(content[1], /^All {2}Running {2}Failed {4}Search: /);
+      assert.match(content[1], /^\[All\] {2}Active {2}Failed {4}Search: /);
       assert.equal(content[2].trim(), "");
       assert.match(content[3], /^ {2}# ↓ +Job/);
       assert.equal(content.at(-2).trim(), "");
       const hints = content.at(-1).trimEnd();
       assert.match(
         hints,
-        /^↑↓ move {2}enter open {2}tab view {2}(ctrl\+s sort {2})?escape\/ctrl\+c close/,
+        /^↑↓ move {2}enter select {2}tab view {2}(ctrl\+s sort {2})?escape\/ctrl\+c close/,
       );
       assert.equal(hints.includes("ctrl+s sort"), width === 90);
       assert.equal(
@@ -332,6 +332,45 @@ test("browser fills a framed panel with counts, views and state-aware hints", ()
   assert.deepEqual(results, [undefined]);
 });
 
+test("a browser opened in a four-line terminal can be dismissed", () => {
+  const { browser, output, results } = browserFixture(sampleJobs(), { rows: 4 });
+  assert.match(output(), /escape\/ctrl\+c close/);
+  browser.handleInput("\x1b");
+  assert.deepEqual(results, [undefined]);
+});
+
+test("narrow panels retain run IDs and the search cursor or pause for resize", () => {
+  const { browser, output, results } = browserFixture();
+  browser.handleInput("unit");
+  for (const width of [36, 32, 25]) {
+    const lines = browser.render(width);
+    assertLinesWithinWidth(lines, width);
+    assert.ok(lines.some(line => line.includes(CURSOR_MARKER)));
+    assert.match(plain(lines).join("\n"), /→ 4841 +unit \(node 24\)/);
+  }
+  assert.match(output(21), /close/);
+  browser.handleInput("\x1b[B");
+  browser.handleInput("\r");
+  assert.deepEqual(results, []);
+  assert.match(output(36), /→ 4841 +unit \(node 24\)/);
+});
+
+test("printable selection keys stay available to search, including Kitty input", () => {
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
+    "tui.select.down": ["down", "j"],
+    "tui.select.up": ["up", "k"],
+    "tui.select.confirm": ["enter", "shift+j", "space"],
+  });
+  const { browser, output, results } = browserFixture(sampleJobs(), { rows: 24 }, keys);
+  assert.match(hintLine(output()), /↑↓ move {2}enter select/);
+  for (const data of ["1", "0", "\x1b[107u"]) browser.handleInput(data);
+  assert.match(output(), /Search: 10k +1\/24/);
+  browser.handleInput("\x1b");
+  for (const data of ["j", " ", "J"]) browser.handleInput(data);
+  assert.match(output(), /Search: j J/);
+  assert.deepEqual(results, []);
+});
+
 test("browser follows injected keys and drops hints for conflicting bindings", () => {
   const keys = new KeybindingsManager(TUI_KEYBINDINGS, {
     "tui.select.down": "ctrl+s",
@@ -340,7 +379,7 @@ test("browser follows injected keys and drops hints for conflicting bindings", (
     "tui.select.cancel": ["ctrl+x", "ctrl+c"],
   });
   const { browser, output, results } = browserFixture(sampleJobs(), { rows: 24 }, keys);
-  assert.match(output(), /ctrl\+y open/);
+  assert.match(output(), /ctrl\+y select/);
   assert.match(output(), /ctrl\+x\/ctrl\+c close/);
   assert.doesNotMatch(output(), /ctrl\+s sort|tab view/);
   browser.handleInput("\x13"); // Moves down instead of sorting.
@@ -349,6 +388,14 @@ test("browser follows injected keys and drops hints for conflicting bindings", (
   assert.doesNotMatch(output(), /Search: .*\d\/24/, "the view is still All");
   browser.handleInput("\x19");
   assert.deepEqual(results, [sampleJobs()[13]]);
+});
+
+test("a printable cancel binding still dismisses an empty browser", () => {
+  const keys = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": "q" });
+  const { browser, output, results } = browserFixture([], { rows: 24 }, keys);
+  assert.match(hintLine(output()), /q close/);
+  browser.handleInput("q");
+  assert.deepEqual(results, [undefined]);
 });
 
 test("browser omits hints for unbound actions and singleton navigation", () => {
@@ -394,7 +441,7 @@ test("browser searches runs, edits the query, and clears before closing", () => 
   assert.deepEqual(runs(output()), ["4841"]);
   browser.handleInput("zzzz");
   assert.match(output(), /No matching rows/);
-  assert.doesNotMatch(output(), /enter open/);
+  assert.doesNotMatch(output(), /enter select/);
   assert.equal(output().split("\n").length, height, "empty results keep the panel height");
   assert.match(hintLine(output()), /escape clear$/);
   browser.handleInput("\x1b"); // Clear, do not close.
@@ -411,7 +458,7 @@ test("browser views combine with search", () => {
   const jobs = sampleJobs();
   const { browser, output } = browserFixture(jobs);
   browser.handleInput("\t");
-  assert.match(output(), / 4\/24/);
+  assert.match(output(), /\[Active\].* 4\/24/);
   assert.deepEqual(
     runs(output()),
     ids(jobs.filter(job => job.status === "running" || job.status === "queued")),
@@ -431,7 +478,7 @@ test("browser delegates focus and closes only once on cancellation or disposal",
   const { browser, results, output } = browserFixture();
   assert.equal(browser.capturesViewportInput, true);
   browser.focused = false;
-  assert.doesNotMatch(hintLine(output()), /move|open|close/, "unfocused means no key hints");
+  assert.doesNotMatch(hintLine(output()), /move|select|close/, "unfocused means no key hints");
   browser.handleInput("\x1b[B");
   browser.handleInput("\r");
   assert.deepEqual(results, []);
@@ -574,11 +621,11 @@ test("browser clears mouse routing in recovery, zero width and disposal", () => 
   assert.deepEqual(results, []);
 });
 
-test("fullscreen dispatch reaches the framed browser for wheel, focus and same-frame clicks", t => {
+function fullscreen(t, columns = 80) {
   initTheme("dark", false);
   let input;
   const terminal = {
-    columns: 80,
+    columns,
     rows: 24,
     kittyProtocolActive: false,
     start: onInput => {
@@ -591,6 +638,63 @@ test("fullscreen dispatch reaches the framed browser for wheel, focus and same-f
   };
   const tui = new TuiAltScreen(terminal);
   t.after(() => tui.stop());
+  return { terminal, tui, input: data => input(data), screen: () => plain(tui.getScreenLines()) };
+}
+
+test("resizing an open overlay restores columns and keeps search and selection visible", async t => {
+  const { terminal, tui, input, screen } = fullscreen(t, 40);
+  const open = registration(screenExample).commands.get("table-screen");
+  const notifications = [];
+  tui.start();
+  const pending = open("", {
+    mode: "tui",
+    ui: {
+      theme: plainTheme,
+      notify: message => notifications.push(message),
+      custom: (factory, { overlayOptions }) =>
+        new Promise(resolve => {
+          const browser = factory(
+            tui,
+            plainTheme,
+            new KeybindingsManager(TUI_KEYBINDINGS),
+            resolve,
+          );
+          // Pi resolves options once when mounting the overlay.
+          tui.showOverlay(
+            browser,
+            typeof overlayOptions === "function" ? overlayOptions() : overlayOptions,
+          );
+        }),
+    },
+  });
+  tui.renderNow();
+  input("unit");
+  input("\x1b[B");
+  for (const columns of [40, 60, 80, 120, 40, 180]) {
+    terminal.columns = columns;
+    tui.renderNow();
+    const lines = screen();
+    assertLinesWithinWidth(lines, columns);
+    const text = lines.join("\n");
+    assert.match(text, /Search: unit/);
+    assert.match(text, /→ 4838 +(?:test · )?unit \(node 24\).*✓ passed/);
+    if (columns >= 120) assert.match(text, /Job +Branch +Status +Time +Started/);
+  }
+  const row = rowY(screen(), 4841);
+  const click = x => {
+    input(`\x1b[<0;${x + 1};${row + 1}M`);
+    input(`\x1b[<0;${x + 1};${row + 1}m`);
+  };
+  click(15); // Inside the wide overlay but left of the centered panel.
+  tui.renderNow();
+  assert.match(screen().join("\n"), /→ 4838 /);
+  click(screen()[row].indexOf("4841"));
+  await pending;
+  assert.deepEqual(notifications, ["Selected #4841 test · unit (node 24)"]);
+});
+
+test("fullscreen dispatch reaches the framed browser for wheel, focus and same-frame clicks", t => {
+  const { tui, input, screen } = fullscreen(t);
   const chosen = [];
   const jobs = sampleJobs();
   const browser = createJobBrowser(
@@ -610,7 +714,6 @@ test("fullscreen dispatch reaches the framed browser for wheel, focus and same-f
   tui.setLayoutRoot(browser);
   tui.start();
   tui.renderNow();
-  const screen = () => plain(tui.getScreenLines());
   const wheelY = rowY(screen(), 4844);
   input(`\x1b[<65;5;${wheelY + 1}M`);
   tui.renderNow();
