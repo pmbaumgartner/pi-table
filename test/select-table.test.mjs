@@ -617,7 +617,7 @@ test("confirmation survives updates that retain the displayed ID and row referen
   assert.deepEqual(chosen, [rows[0]]);
 });
 
-test("renders without a visible selected row disarm confirmation until visible again", () => {
+test("an unavailable layout pauses keyboard navigation and confirmation until rows return", () => {
   for (const shrink of [
     picker => picker.render(0),
     picker => picker.render(2), // Selection gutter leaves no table content.
@@ -631,21 +631,34 @@ test("renders without a visible selected row disarm confirmation until visible a
     },
   ]) {
     const chosen = [];
+    let cancelled = 0;
     const picker = make({
       columns: [{ ...columns[0], minWidth: 4 }],
       onSelect: row => chosen.push(row),
+      onCancel: () => cancelled++,
     });
     plain(picker);
     assert.equal(picker.getNavigationState().canConfirm, true);
     shrink(picker);
     picker.measure(80); // Measuring is not rendering.
     assert.equal(picker.getSelected(), rows[0]);
-    assert.equal(picker.getNavigationState().canConfirm, false);
+    const state = picker.getNavigationState();
+    assert.equal(state.canConfirm, false);
+    assert.equal(state.canMoveDown, false);
+    assert.equal(state.canPageDown, false);
+    for (const key of ["\x1b[B", "\x1b[A", "\x1b[6~", "\x1b[5~"]) {
+      picker.handleInput(key);
+      assert.equal(picker.getSelected(), rows[0]);
+    }
+    picker.handleInput("\x1b");
+    assert.equal(cancelled, 1);
     picker.handleInput("\r");
     assert.deepEqual(chosen, []);
     plain(picker);
     picker.handleInput("\r");
     assert.deepEqual(chosen, [rows[0]]);
+    picker.handleInput("\x1b[B");
+    assert.equal(picker.getSelected(), rows[1]);
   }
 });
 

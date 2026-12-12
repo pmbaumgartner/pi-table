@@ -57,6 +57,7 @@ export class SelectTable<Row> implements Component {
   private filtered: Entry<Row>[] = [];
   private filter: ((row: Row) => boolean) | undefined;
   private index = -1;
+  private layoutBlocked = false;
   private renderedSelection: Entry<Row> | undefined;
   private renderedRows:
     { firstLine: number; entries: Entry<Row>[]; width: number; height: number } | undefined;
@@ -301,7 +302,8 @@ export class SelectTable<Row> implements Component {
 
   /** Screen-owned hint state. canConfirm reflects keyboard confirmation as of the latest render. */
   getNavigationState(): SelectTableNavigationState {
-    const active = this.focused && this.filtered.length > 0 && this.rowCapacity() > 0;
+    const active =
+      this.focused && !this.layoutBlocked && this.filtered.length > 0 && this.rowCapacity() > 0;
     return {
       canMoveUp: active && (this.index < 0 || this.filtered.length > 1),
       canMoveDown: active && (this.index < 0 || this.filtered.length > 1),
@@ -315,7 +317,7 @@ export class SelectTable<Row> implements Component {
   handleInput = (data: string): void => {
     if (!this.focused) return;
     const kb = this.options.keybindings;
-    if (this.rowCapacity() === 0) {
+    if (this.layoutBlocked || this.rowCapacity() === 0) {
       if (kb.matches(data, "tui.select.cancel")) this.onCancel?.();
       return;
     }
@@ -421,6 +423,8 @@ export class SelectTable<Row> implements Component {
     }
     this.renderedSelection = undefined;
     this.renderedRows = undefined;
+    // Pause keyboard movement until a render can show the rows again.
+    this.layoutBlocked = true;
     const count = this.rowCapacity();
     if (width === 0 || count === 0) return [];
     let renderedSelection: Entry<Row> | undefined;
@@ -461,6 +465,7 @@ export class SelectTable<Row> implements Component {
         ),
       );
     }
+    this.layoutBlocked = window.status !== "ready";
     this.renderedSelection = renderedSelection;
     if (window.status === "ready" && window.end > window.start) {
       this.renderedRows = {

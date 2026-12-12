@@ -218,8 +218,10 @@ so table content is two cells narrower than the render width. Height is set by:
 - `showPosition: false`, which omits the position line when your screen shows it
   elsewhere.
 
-When the budget cannot fit one row plus chrome, `render()` returns `[]`. Selection
-input pauses, cancel still works, and the selection is kept for when space returns.
+When the height cannot fit one row plus chrome, `render()` returns `[]`. If the
+width or height prevents rows from being displayed, keyboard navigation and
+confirmation pause until the next usable render. Cancel still works and the
+selection is retained.
 
 Selection follows `getRowId` through `setRows` reordering and `setFilter`. When the
 selected row disappears, `onRemoved: "neighbor"` (the default) selects the row at
