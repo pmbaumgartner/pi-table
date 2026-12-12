@@ -122,7 +122,7 @@ test("pipeline widget fills its width, advances live rows and caps reading width
   assert.match(lines[0], /^Pipeline #4845 · feat\/live {2,}0\/6 passed · 0s$/);
   assert.match(lines[1], /^Job +Status +Progress +Duration$/);
   for (const line of lines.slice(0, 2)) assert.equal(visibleWidth(line), 100);
-  assert.match(lines[2], /^build · compile \(node 24\) +• running +━+ +0s$/);
+  assert.match(lines[2], /^build · compile \(node 24\) +• running +─+ +0s$/);
   for (let tick = 0; tick < 14; tick++) view.advance();
   lines = plain(view.component.render(100));
   assert.match(lines[0], /5\/6 passed · 3m 02s$/);
@@ -133,7 +133,34 @@ test("pipeline widget fills its width, advances live rows and caps reading width
   assert.equal(visibleWidth(capped[0]), 120);
   const narrow = plain(view.component.render(50));
   assertLinesWithinWidth(narrow, 50);
-  assert.equal(narrow.at(-1), "Hidden: Progress · widen to show");
+  assert.match(narrow[0], /5\/6 passed/);
+  assert.equal(narrow.length, 2);
+  assert.match(narrow[1], /preview environment +• running/);
+});
+
+test("short widgets prioritize unfinished jobs and restore full rows after resizing", () => {
+  const terminal = { rows: 12 };
+  const view = pipelineView(() => plainTheme, terminal);
+  const render = width => plain(view.component.render(width));
+  for (let tick = 0; tick < 6; tick++) view.advance();
+  for (const width of [24, 40, 60, 80]) {
+    const lines = render(width);
+    assertLinesWithinWidth(lines, width);
+    assert.equal(lines.length, 4);
+    assert.match(lines[0], width === 24 ? /#4845 +2\/6 passed \+1/ : /2\/6 passed · 1 more/);
+    for (const job of lines.slice(1)) assert.match(job, /• running/);
+    if (width >= 40) assert.match(lines[1], /━+─+/);
+  }
+  terminal.rows = 24;
+  const full = render(80);
+  assert.equal(full.length, 8);
+  assert.match(full.at(-1), /preview environment +· queued/);
+  terminal.rows = 10;
+  assert.equal(render(80).length, 2);
+  for (let tick = 6; tick < 18; tick++) view.advance();
+  const complete = render(60);
+  assert.equal(complete.length, 1);
+  assert.match(complete[0], /6\/6 passed/);
 });
 
 test("live widget batches redraws and stops on replacement, clear, disposal and shutdown", async t => {
@@ -150,7 +177,7 @@ test("live widget batches redraws and stops on replacement, clear, disposal and 
   };
   const ctx = { mode: "tui", ui };
   const show = commands.get("table-demo");
-  const compile = /compile \(node 24\) +• running +━+ +(\d+)s/;
+  const compile = /compile \(node 24\) +• running +━*─+ +(\d+)s/;
   await show("", ctx);
   assert.equal(compile.exec(text(component))?.[1], "0");
   t.mock.timers.tick(1000);

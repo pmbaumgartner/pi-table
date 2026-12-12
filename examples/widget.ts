@@ -12,81 +12,122 @@ import {
   type JobsTheme,
 } from "./jobs.js";
 
-const barWidth = 32;
-/** Keep the heading's counts near the table on very wide terminals. */
-const maxWidth = 120;
-
-/** A progress bar is just two spans; the theme colors them by job status. */
-function progressSpans(job: Job): CellSpan[] {
+/** Two line weights keep progress legible even when the theme has no colors. */
+function progressSpans(job: Job, barWidth: number): CellSpan[] {
   const filled = Math.round((job.progress ?? 0) * barWidth);
   return [
     { text: "━".repeat(filled), token: `bar-${job.status}` },
-    { text: "━".repeat(barWidth - filled), token: "track" },
+    { text: "─".repeat(barWidth - filled), token: "track" },
   ];
 }
 
-export const pipelineColumns: readonly TableColumn<Job>[] = [
-  {
-    id: "job",
-    header: "Job",
-    value: job => jobSpans(job),
-    minWidth: 16,
-    priority: 3,
-  },
-  { id: "status", header: "Status", value: job => statusSpans(job.status), width: 9, priority: 2 },
-  { id: "progress", header: "Progress", value: progressSpans, width: barWidth, priority: 0 },
-  {
-    id: "duration",
-    header: "Duration",
-    value: job => formatDuration(job.seconds),
-    width: 8,
-    align: "right",
-    priority: 1,
-  },
-];
+function pipelineColumns(compact: boolean): TableColumn<Job>[] {
+  const barWidth = compact ? 10 : 24;
+  return [
+    {
+      id: "job",
+      header: "Job",
+      value: job => (compact ? job.name : jobSpans(job)),
+      minWidth: 14,
+      overflow: "ellipsis",
+      priority: 3,
+    },
+    {
+      id: "status",
+      header: "Status",
+      value: job => statusSpans(job.status),
+      width: 9,
+      priority: 2,
+    },
+    {
+      id: "progress",
+      header: "Progress",
+      value: job => progressSpans(job, barWidth),
+      width: barWidth,
+      priority: 1,
+    },
+    {
+      id: "duration",
+      header: "Duration",
+      value: job => formatDuration(job.seconds),
+      width: 8,
+      align: "right",
+      priority: 0,
+    },
+  ];
+}
 
-/** Heading, live table and hidden-column notice; rows update on the underlying Table. */
-export function pipelineView(theme: () => JobsTheme) {
+function outstanding(rows: Job[]) {
+  const rank = { failed: 0, running: 1, queued: 2, passed: 3 };
+  return rows
+    .filter(job => job.status !== "passed")
+    .sort((a, b) => rank[a.status] - rank[b.status]);
+}
+
+/** Keep both layouts current so a resize can switch views between ticks. */
+export function pipelineView(theme: () => JobsTheme, terminal?: { rows: number }) {
   let tick = 0;
+  let rows = pipelineAt(tick);
   const table = new Table<Job>({
-    columns: pipelineColumns,
-    rows: pipelineAt(tick),
+    columns: pipelineColumns(false),
+    rows,
     padding: 2,
     expand: true,
     theme: jobTheme(theme),
   });
-  const heading = (width: number) => {
-    const rows = pipelineAt(tick);
+  const compact = new Table<Job>({
+    columns: pipelineColumns(true),
+    rows: outstanding(rows),
+    showHeader: false,
+    emptyText: "",
+    expand: true,
+    theme: jobTheme(theme),
+  });
+  const heading = (width: number, more: number) => {
     const passed = rows.filter(job => job.status === "passed").length;
+    const extra = width < 26 ? ` +${more}` : ` · ${more} more`;
+    const counts = `${passed}/${rows.length} passed${more ? extra : ""}`;
+    const name = width >= 36 ? "Pipeline #4845" : "#4845";
     const left =
-      theme().style("Pipeline #4845", { fg: "accent", bold: true }) +
-      theme().fg("muted", " · feat/live");
-    const right = theme().fg(
-      "muted",
-      `${passed}/${rows.length} passed · ${formatDuration(pipelineElapsed(tick))}`,
+      theme().style(name, { fg: "accent", bold: true }) +
+      (width >= 60 ? theme().fg("muted", " · feat/live") : "");
+    const gap = width - visibleWidth(left) - visibleWidth(counts);
+    if (gap < 2) return truncateToWidth(theme().fg("muted", counts), width);
+    const elapsed = ` · ${formatDuration(pipelineElapsed(tick))}`;
+    const right = gap >= visibleWidth(elapsed) + 2 ? counts + elapsed : counts;
+    return (
+      left +
+      " ".repeat(width - visibleWidth(left) - visibleWidth(right)) +
+      theme().fg("muted", right)
     );
-    const gap = width - visibleWidth(left) - visibleWidth(right);
-    return truncateToWidth(gap >= 2 ? left + " ".repeat(gap) + right : `${left}  ${right}`, width);
   };
   const component: Component = {
     render: available => {
-      const width = Math.min(available, maxWidth);
-      if (width <= 0) return [];
-      const lines = [heading(width), ...table.render(width)];
-      const hidden = table.measure(width).hiddenColumns;
-      if (hidden.length) {
-        const names = hidden.map(column => column.label).join(" · ");
-        lines.push(truncateToWidth(theme().fg("muted", `Hidden: ${names} · widen to show`), width));
+      if (available <= 0) return [];
+      const height = terminal?.rows ?? 24;
+      if (available >= 75 && height >= 20) {
+        const width = Math.min(available, 120);
+        return [heading(width, 0), ...table.render(width)];
       }
-      return lines;
+      // Reserve eight rows for the transcript, editor and footer, plus our heading.
+      const width = Math.min(available, 60);
+      const maxHeight = width < 24 ? 0 : Math.max(0, Math.min(3, height - 9));
+      compact.setWindow({ offset: 0, maxHeight });
+      const { end, total } = compact.getWindow(width);
+      return [heading(width, total - end), ...compact.render(width)];
     },
-    invalidate: () => table.invalidate(),
+    invalidate: () => {
+      table.invalidate();
+      compact.invalidate();
+    },
   };
   return {
     component,
     advance() {
       // setRows invalidates; styling callbacks read the active Pi host theme.
-      table.setRows(pipelineAt(++tick));
+      rows = pipelineAt(++tick);
+      table.setRows(rows);
+      compact.setRows(outstanding(rows));
     },
   };
 }
@@ -121,7 +162,7 @@ export default function widgetExample(pi: ExtensionAPI): void {
       }
 
       ctx.ui.setWidget("table-demo", tui => {
-        const view = pipelineView(() => ctx.ui.theme);
+        const view = pipelineView(() => ctx.ui.theme, tui.terminal);
         const timer = setInterval(() => {
           view.advance();
           tui.requestRender();
