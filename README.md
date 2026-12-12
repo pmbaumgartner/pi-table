@@ -30,7 +30,7 @@ the copies under `node_modules/@pmbaumgartner/pi-table/examples/`.
 | `examples/custom-screen.ts` | `/table-screen`                                     | Framed jobs browser: search, views, sorting and mouse |
 | `examples/tool-result.ts`   | Load with Pi's `todo.ts`, then ask Pi to list todos | Collapsed and expanded tool-result table previews     |
 
-Both job examples share their columns, sample data and theme from `examples/jobs.ts`.
+Both job examples share formatting, sample data and a theme from `examples/jobs.ts`.
 
 ```sh
 pi --extension ./examples/widget.ts --extension ./examples/custom-screen.ts
@@ -39,9 +39,21 @@ pi --no-extensions \
   --extension ./examples/tool-result.ts
 ```
 
+In `/table-screen`, type a job, branch or run number to filter. With the default
+keys, Tab cycles through All, Active (running or queued) and Failed. Ctrl+S
+switches between newest and slowest. Enter selects the highlighted run. Escape
+clears a query before closing. Search takes priority over printable navigation
+and selection shortcuts such as `j` and `k`. Configured cancel keys still close
+the browser.
+
 ## Widget
 
 ![The examples/widget.ts live pipeline above Pi's editor](media/widget.gif)
+
+The pipeline demo shows all six jobs when at least 75 columns and 20 rows are
+available. In smaller terminals it summarizes completed jobs and shows up to
+three unfinished jobs, with failures first. The heading counts any additional
+unfinished jobs.
 
 Save as `widget.ts`, load it with `npx pi --extension ./widget.ts`, and run `/tasks`.
 
@@ -181,7 +193,7 @@ Use `shrink: false` for identity columns such as IDs and filenames. Their natura
 width becomes their minimum, so other columns shrink and hide first. Priority still
 applies to them.
 
-![The jobs browser at 64 columns, with Branch and Started hidden and named in a notice](media/responsive.png)
+![The jobs browser at 40 columns, showing the search for unit, four matching runs and their statuses](media/responsive.png)
 
 ### Windows and bounded previews
 
