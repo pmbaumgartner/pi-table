@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { createJiti } from "jiti";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import { keyHint, initTheme } from "@earendil-works/pi-coding-agent";
+import { keyHint, keyText, initTheme } from "@earendil-works/pi-coding-agent";
 import { assertHiddenNotice, assertLinesWithinWidth } from "./helpers/render-assertions.mjs";
 import { installTestKeybindings } from "./helpers/select-fixtures.mjs";
 initTheme("dark", false);
@@ -67,7 +67,7 @@ test("oversized todos stay whole and remaining-row counts refresh on resize", ()
     if (width === 20) {
       assert.equal(lines.length, 3); // summary, header, omission footer; no partial row
       assert.doesNotMatch(lines.join("\n"), /界/);
-      assert.match(lines.at(-1), /^\.\.\. \(1 more todos/);
+      assert.match(lines.at(-1), /^\.\.\. \(1 more todo\)/);
     } else {
       assert.deepEqual(lines, expanded);
       assert.doesNotMatch(lines.join("\n"), /more todos/);
@@ -88,20 +88,18 @@ test("registered renderer uses host expansion hints independently of module bind
     },
   });
   const renderer = resolve("todo", () => undefined);
-  const component = renderer.renderResult(
-    { details, content: [] },
-    { expanded: false, isPartial: false },
-    theme,
-    {
+  const render = key =>
+    renderer.renderResult({ details, content: [] }, { expanded: false, isPartial: false }, theme, {
       args: { action: "list" },
       isError: false,
-      keyHint: (action, label) => {
+      keyText: action => {
         assert.equal(action, "app.tools.expand");
-        return `ctrl+e ${label}`;
+        return key;
       },
-    },
-  );
-  assert.match(plain(component), /ctrl\+e to expand/);
+      keyHint: (_action, label) => `${key} ${label}`,
+    });
+  assert.match(plain(render("ctrl+e")), /ctrl\+e to expand/);
+  assert.equal(plainLines(render("")).at(-1), "... (7 more todos)");
 });
 
 test("registered renderer updates its previous row component through toggles, results and themes", () => {
@@ -116,6 +114,7 @@ test("registered renderer updates its previous row component through toggles, re
     renderer.renderResult(result, { expanded, isPartial: false }, activeTheme, {
       args: { action: "list" },
       isError: false,
+      keyText,
       keyHint,
       lastComponent,
     });
@@ -268,7 +267,7 @@ test("registered renderer validates details and delegates other tools and action
         { details: d, content: [{ type: "text", text: "Unstructured fallback" }] },
         { expanded: true, isPartial: false },
         theme,
-        { args: { action }, isError: false, toolCallId: "c", keyHint },
+        { args: { action }, isError: false, toolCallId: "c", keyHint, keyText },
       ),
     );
   assert.equal(render({ action: "add", todos }, "add"), "existing");

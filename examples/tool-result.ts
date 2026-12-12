@@ -4,7 +4,7 @@ import {
   type Theme,
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { Text, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import { Table, type TableColumn } from "@pmbaumgartner/pi-table";
 
 // Restyles list results of Pi's examples/extensions/todo.ts as a table; other actions
@@ -113,13 +113,13 @@ class TodoResultView implements Component {
     const width = Math.min(100, available);
     if (width <= 0) return [];
     const line = (text: string) => truncateToWidth(text, width);
-    const more = (count: number, unit: "lines" | "todos") =>
-      line(
-        theme.fg(
-          "muted",
-          `... (${count} more ${unit}, ${keyHint("app.tools.expand", "to expand")})`,
-        ),
-      );
+    const more = (count: number, unit: "line" | "todo") => {
+      const label = `${count} more ${unit}${count === 1 ? "" : "s"}`;
+      const hint = keyHint("app.tools.expand", "to expand");
+      const full = `... (${label}, ${hint})`;
+      const footer = hint && visibleWidth(full) <= width ? full : `... (${label})`;
+      return line(theme.fg("muted", footer));
+    };
     const lines = [
       line(
         theme.fg(
@@ -136,7 +136,7 @@ class TodoResultView implements Component {
       ).render(width);
       lines.push(...(expanded ? errorLines : errorLines.slice(0, previewLineLimit)));
       if (!expanded && errorLines.length > previewLineLimit)
-        lines.push(more(errorLines.length - previewLineLimit, "lines"));
+        lines.push(more(errorLines.length - previewLineLimit, "line"));
     }
     if (d) {
       lines.push(...this.table.render(width));
@@ -146,7 +146,7 @@ class TodoResultView implements Component {
         ? `Hidden: ${hidden.map(column => column.header).join(" · ")} · widen to show`
         : undefined;
       if (notice) lines.push(line(theme.fg("muted", notice)));
-      if (end < total) lines.push(more(total - end, "todos"));
+      if (end < total) lines.push(more(total - end, "todo"));
     }
     return lines;
   }
@@ -203,7 +203,7 @@ export default function (pi: ExtensionAPI) {
             .filter(c => c.type === "text")
             .map(c => c.text)
             .join("\n"),
-          (action, label) => context.keyHint(action, label),
+          (action, label) => (context.keyText(action) ? context.keyHint(action, label) : ""),
           context.lastComponent,
         );
       },
